@@ -50,7 +50,6 @@ claude plugin install devflow@team-marketplace
 | Плагін | Що робить | Версія |
 |---|---|---|
 | [block-env-writes](./plugins/block-env-writes) | Блокує запис у `.env*` через шелл (redirect/tee/cp/sed-i/`$IFS`/inline-інтерпретатор) | 1.0.0 |
-| [tax-navigator-toolkit](./plugins/tax-navigator-toolkit) | Тримає продукт, побудований на цифрах, чесним: цифра з джерела до тесту, наскрізний зріз через усі 10 місць реєстрації, еталони з мутаційною перевіркою, гейт перед комітом і межа шарів у момент запису файлу | 1.1.1 |
 | [devflow](./plugins/devflow) | Запобіжники й робочий процес на проєкт: secrets-guard (файли, шелл, вміст), git-гейт із політиками `ask`/`commit`/`branch`/`full`, перевірка формату коміту з реальною моделлю в трейлері, нагадування про розмір контексту; скіли `begin`, `wrap`, `new-project`, `audit-setup` і три агенти-рев'юери. Конфіг: `.claude/devflow.json` | 1.0.0 |
 
 ## Супровідники

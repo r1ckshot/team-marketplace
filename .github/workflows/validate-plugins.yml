@@ -32,7 +32,7 @@ jobs:
     needs: static-validate
     strategy:
       matrix:
-        plugin: [block-env-writes, tax-navigator-toolkit, devflow]
+        plugin: [block-env-writes, devflow]
     steps:
       - uses: actions/checkout@v4
       - name: Install Claude Code CLI (native, stable channel)
@@ -42,9 +42,8 @@ jobs:
       - name: Validate plugin manifest (no auth)
         run: claude plugin validate ./plugins/${{ matrix.plugin }}
       # Every hooks/test-*.sh and tests/test_*.py, not one hardcoded name:
-      # tax-navigator-toolkit ships three hooks with three suites, and a plugin
-      # whose tests are silently skipped is worse than a plugin with no tests —
-      # the badge still goes green.
+      # a plugin whose tests are silently skipped is worse than a plugin with
+      # no tests — the badge still goes green.
       - name: Isolated hook tests (no auth, no LLM)
         run: |
           shopt -s nullglob
