@@ -1,0 +1,39 @@
+{
+  "description": "devflow guardrails: secrets guard, git ask-gate, commit format check, context-size and interim-text reminders. Set DEVFLOW_PYTHON to a real python executable to cut startup time.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${DEVFLOW_PYTHON:-python3}\" -I -S \"${CLAUDE_PLUGIN_ROOT}/hooks/pre_tool.py\"",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${DEVFLOW_PYTHON:-python3}\" -I -S \"${CLAUDE_PLUGIN_ROOT}/hooks/user_prompt.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${DEVFLOW_PYTHON:-python3}\" -I -S \"${CLAUDE_PLUGIN_ROOT}/hooks/context_guard.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

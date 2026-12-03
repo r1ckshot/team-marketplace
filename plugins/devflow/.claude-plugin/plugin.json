@@ -1,0 +1,13 @@
+{
+  "name": "devflow",
+  "version": "1.0.0",
+  "description": "Per-project dev workflow guardrails: secrets guard, git ask-gate, commit format check, context-size warnings, plus begin/wrap/new-project/audit-setup skills and three review agents.",
+  "author": {
+    "name": "r1ckshot",
+    "url": "https://github.com/r1ckshot"
+  },
+  "homepage": "https://github.com/r1ckshot/team-marketplace/tree/main/plugins/devflow",
+  "repository": "https://github.com/r1ckshot/team-marketplace",
+  "license": "MIT",
+  "keywords": ["hooks", "guardrail", "secrets", "git", "commit", "context", "workflow", "skills", "agents"]
+}

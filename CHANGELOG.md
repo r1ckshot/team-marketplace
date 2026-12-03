@@ -2,6 +2,33 @@
 
 Формат — [Keep a Changelog](https://keepachangelog.com/), версії — [SemVer](https://semver.org/).
 
+## [1.3.0] — 2026-12-03
+
+### Added
+
+- Новий плагін `devflow` **1.0.0**. Замінює хуки й скіли, які дублювались між
+  проєктами. Конфіг на проєкт — `.claude/devflow.json` (є дефолти).
+  - Хуки (Python 3, лише stdlib): `secrets_guard` (файлові тулзи, Bash і вміст
+    записів; fail closed), `git_gate` (політики `ask`/`commit`/`branch`/`full`,
+    лише `ask` або мовчання; fail closed), `commit_format` (Conventional Commits,
+    ASCII, без body, без `--no-verify`, трейлер із реальною моделлю з транскрипту),
+    `context_guard` (разове нагадування на `soft`/`hard`), `interim_text`
+    (нагадування «мовчки між викликами» і вступ на `begin`).
+  - Скіли: `begin`, `wrap`, `new-project` (із шаблонами), `audit-setup`
+    (`scripts/audit.py`). Агенти: `explorer`, `diff-reviewer`, `ro-reviewer`.
+  - Тести: `plugins/devflow/tests/test_hooks.py`.
+- `LICENSE` (MIT) у корені репозиторію.
+
+### Changed
+
+- CI: матриця `plugin-validate` містить `devflow`; крок з тестами хуків тепер
+  запускає й `tests/test_*.py`, а не лише `hooks/test-*.sh`.
+
+### Removed
+
+- Поле `email` з `owner` і з усіх `author` у `marketplace.json` та в `plugin.json`
+  обох існуючих плагінів. Версії існуючих плагінів не змінено.
+
 ## [1.2.1] — 2026-08-05
 
 ### Fixed
