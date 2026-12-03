@@ -24,5 +24,5 @@
 
 ## Репорт вразливості
 
-`kapusticnyk.com@gmail.com` з описом і кроками відтворення. Без публічного
+Приватно через [GitHub Security Advisories](https://github.com/r1ckshot/team-marketplace/security/advisories/new), з описом і кроками відтворення. Без публічного
 issue до підтвердження фіксу. Відповідь — протягом двох робочих днів.
