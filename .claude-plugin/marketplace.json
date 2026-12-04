@@ -6,27 +6,10 @@
   },
   "plugins": [
     {
-      "name": "block-env-writes",
-      "source": "./plugins/block-env-writes",
-      "description": "PreToolUse hook that blocks shell writes to .env* files (redirect, tee, cp/mv, sed -i, $IFS-obfuscated spaces, node -e/python -c inline writes). Permission deny rules only see Write/Edit tool calls, not a shell writing the file itself.",
-      "version": "1.0.0",
-      "category": "safety",
-      "tags": [
-        "hooks",
-        "safety",
-        "env",
-        "guardrail"
-      ],
-      "author": {
-        "name": "r1ckshot"
-      },
-      "strict": true
-    },
-    {
       "name": "devflow",
       "source": "./plugins/devflow",
       "description": "Per-project dev workflow: secrets guard, git ask-gate with policies, commit format check, context-size warnings, begin/wrap/new-project/audit-setup skills and three review agents.",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "category": "workflow",
       "tags": [
         "hooks",
@@ -45,6 +28,7 @@
     }
   ],
   "renames": {
-    "tax-navigator-toolkit": null
+    "tax-navigator-toolkit": null,
+    "block-env-writes": null
   }
 }

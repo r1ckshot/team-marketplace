@@ -32,7 +32,7 @@ jobs:
     needs: static-validate
     strategy:
       matrix:
-        plugin: [block-env-writes, devflow]
+        plugin: [devflow]
     steps:
       - uses: actions/checkout@v4
       - name: Install Claude Code CLI (native, stable channel)

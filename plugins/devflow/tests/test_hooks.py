@@ -830,6 +830,15 @@ class Structure(unittest.TestCase):
             self.assertTrue(m, f)
             self.assertLessEqual(len(m.group(1).strip()), 130, f.name)
 
+    def test_wrap_asks_before_closing(self):
+        # begin and the model itself must not close a session silently: wrap commits
+        # (and pushes under the `branch`/`full` policies), so the user confirms first.
+        begin = (PLUGIN / "skills" / "begin" / "SKILL.md").read_text(encoding="utf-8")
+        wrap = (PLUGIN / "skills" / "wrap" / "SKILL.md").read_text(encoding="utf-8")
+        finish = begin.split("## 5. Finish", 1)[1]
+        self.assertIn("Close the session now?", finish)
+        self.assertIn("Close the session now?", wrap.split("## 1.", 1)[0])
+
     def test_manifest_has_no_email(self):
         text = (PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")
         self.assertNotIn("email", text)

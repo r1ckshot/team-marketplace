@@ -8,6 +8,9 @@ description: Close a work session. Verify, update STATE and ROADMAP, propose dec
 A sequence, not advice. The commit comes last, because by then the documents must already be true.
 If a step cannot be done, stop and say which one; do not close around it.
 
+Start only when the user asked for it (typed `/wrap`, said "wrap", or answered yes to "Close the session now?").
+Otherwise, including after `begin` or a context-size notice, ask once: "Close the session now?" and wait.
+
 ## 1. Nothing alive in the background
 
 For every background agent or command: wait for it, or write down where it writes so the next session picks it up.

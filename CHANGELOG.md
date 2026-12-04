@@ -2,6 +2,22 @@
 
 Формат — [Keep a Changelog](https://keepachangelog.com/), версії — [SemVer](https://semver.org/).
 
+## [1.5.0] — 2026-12-04
+
+### Changed
+
+- `devflow` 1.1.0 → **1.2.0**: сесію не закривають без питання. `begin` після
+  етапу питає «Close the session now?» і запускає `wrap` лише після «так»;
+  `wrap` сам питає те саме, якщо його не викликав користувач (`/wrap`, «wrap»),
+  зокрема після `begin` чи нагадування про розмір контексту. Причина: `wrap`
+  комітить, а з політиками `branch`/`full` ще й пушить. Новий тест.
+
+### Removed
+
+- `block-env-writes`: devflow ловить усі 10 його кейсів, тож плагін дублював
+  захист. У `marketplace.json` — `renames` → `null`, Claude Code прибере ключ
+  у тих, хто його ставив.
+
 ## [1.4.0] — 2026-12-04
 
 ### Changed

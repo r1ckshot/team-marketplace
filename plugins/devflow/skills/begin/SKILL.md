@@ -1,6 +1,6 @@
 ---
 name: begin
-description: Use when the user says "begin". Reads STATE and ROADMAP, checks git, runs the next stage in one pass, then runs wrap.
+description: Use when the user says "begin". Reads STATE and ROADMAP, checks git, runs the next stage in one pass, then asks before wrap.
 ---
 
 # begin - start the next stage
@@ -45,5 +45,6 @@ Work through the stage in one continuous pass:
 
 ## 5. Finish
 
-When every "done when" item holds (prove each with a command and its output), run the `wrap` skill.
+When every "done when" item holds (prove each with a command and its output), report it in 1-3 lines and ask once: "Stage done. Close the session now?"
+Run the `wrap` skill only after the user says yes; otherwise keep working with them.
 If an item cannot be proven, say which one and stop; do not close around it.
