@@ -29,8 +29,10 @@ Nothing else to configure: with no config file the defaults below apply.
 - Optional `DEVFLOW_PYTHON`: path to a real Python executable. On Windows `python3` is often a slow launcher shim (about 1 s per start)
   or the Microsoft Store stub; set it in `~/.claude/settings.json` (or the project's) under `env`, for example
   `{"env": {"DEVFLOW_PYTHON": "C:/Users/you/AppData/Local/Programs/Python/Python312/python.exe"}}`. Every tool call runs a hook, so this matters.
+- The PreToolUse guard is fail-closed (`"onFailure": "block"`): if that Python cannot start or the hook times out,
+  every Edit, Write and Bash call is blocked. Check `python3 --version` (or `DEVFLOW_PYTHON`) before installing.
 - `git` on `PATH` for `git_gate` (it reads the current branch).
-- Claude Code with plugin support (tested with 2.1.x).
+- Claude Code 2.1.323 or later (`engines` in `plugin.json`); older versions skip the plugin.
 
 ## Config: `.claude/devflow.json`
 

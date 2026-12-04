@@ -8,7 +8,8 @@
           {
             "type": "command",
             "command": "\"${DEVFLOW_PYTHON:-python3}\" -I -S \"${CLAUDE_PLUGIN_ROOT}/hooks/pre_tool.py\"",
-            "timeout": 20
+            "timeout": 20,
+            "onFailure": "block"
           }
         ]
       }

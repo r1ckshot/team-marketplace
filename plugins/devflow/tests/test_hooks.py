@@ -830,6 +830,20 @@ class Structure(unittest.TestCase):
             self.assertTrue(m, f)
             self.assertLessEqual(len(m.group(1).strip()), 130, f.name)
 
+    def test_guards_fail_closed_and_engines_set(self):
+        # A PreToolUse guard that cannot start or times out must block, not let the call through.
+        # Prompt/PostToolUse hooks stay fail-open: blocking every prompt on a broken hook is worse.
+        data = json.loads((HOOKS / "hooks.json").read_text(encoding="utf-8"))
+        for event, groups in data["hooks"].items():
+            for g in groups:
+                for h in g["hooks"]:
+                    if event == "PreToolUse":
+                        self.assertEqual(h.get("onFailure"), "block", event)
+                    else:
+                        self.assertNotIn("onFailure", h, event)
+        manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest.get("engines"), {"claude-code": ">=2.1.323"})
+
     def test_wrap_asks_before_closing(self):
         # begin and the model itself must not close a session silently: wrap commits
         # (and pushes under the `branch`/`full` policies), so the user confirms first.

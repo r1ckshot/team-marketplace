@@ -2,6 +2,17 @@
 
 Формат — [Keep a Changelog](https://keepachangelog.com/), версії — [SemVer](https://semver.org/).
 
+## [1.6.0] — 2026-12-04
+
+### Changed
+
+- `devflow` 1.2.0 → **1.3.0**: запобіжник fail-closed і на рівні запуску.
+  PreToolUse-хук (secrets guard, git-гейт, формат коміту) має
+  `"onFailure": "block"`: якщо Python не стартує, хук падає чи виходить за
+  `timeout`, Edit/Write/Bash блокуються, а не проходять без перевірки.
+  UserPromptSubmit і PostToolUse лишаються fail-open. `engines`:
+  `claude-code >=2.1.323` — старші версії плагін пропускають. Новий тест.
+
 ## [1.5.0] — 2026-12-04
 
 ### Changed

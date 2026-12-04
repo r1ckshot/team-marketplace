@@ -49,7 +49,7 @@ claude plugin install devflow@team-marketplace
 
 | Плагін | Що робить | Версія |
 |---|---|---|
-| [devflow](./plugins/devflow) | Запобіжники й робочий процес на проєкт: secrets-guard (файли, шелл, вміст), git-гейт із політиками `ask`/`commit`/`branch`/`full`, перевірка формату коміту з реальною моделлю в трейлері, нагадування про розмір контексту; скіли `begin`, `wrap`, `new-project`, `audit-setup` і три агенти-рев'юери. Конфіг: `.claude/devflow.json` | 1.2.0 |
+| [devflow](./plugins/devflow) | Запобіжники й робочий процес на проєкт: secrets-guard (файли, шелл, вміст), git-гейт із політиками `ask`/`commit`/`branch`/`full`, перевірка формату коміту з реальною моделлю в трейлері, нагадування про розмір контексту; скіли `begin`, `wrap`, `new-project`, `audit-setup` і три агенти-рев'юери. Конфіг: `.claude/devflow.json` | 1.3.0 |
 
 ## Супровідники
 
