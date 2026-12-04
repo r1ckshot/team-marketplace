@@ -62,14 +62,17 @@ Invalid JSON means defaults, except that `git_gate` then asks on every commit an
 
 One process per event, to keep latency low: `pre_tool.py` (PreToolUse) and `user_prompt.py` (UserPromptSubmit) call the
 modules below in-process and return the strictest result (block, then ask, then nothing; reasons are combined).
-`context_guard.py` also runs on PostToolUse. Transcripts are read from the last 256 KB only.
+`context_guard.py` also runs on PostToolUse after Bash, Agent and WebFetch. Transcripts are read from the last 256 KB only.
+
+No hook runs on Read, Grep or Glob: they are the most frequent tools, and a hook process on each one added
+about 0.8 s per call on Windows. Read-side secret protection comes from permission deny rules (below).
 
 | Module | Event | Behaviour on trouble |
 |---|---|---|
-| `secrets_guard.py` | PreToolUse: Read, Edit, Write, MultiEdit, NotebookEdit, Grep, Glob, Bash | fails closed |
+| `secrets_guard.py` | PreToolUse: Edit, Write, MultiEdit, NotebookEdit, Bash | fails closed |
 | `git_gate.py` | PreToolUse: Bash | fails closed (asks) |
 | `commit_format.py` | PreToolUse: Bash | fails open |
-| `context_guard.py` | UserPromptSubmit, PostToolUse | fails open, never blocks |
+| `context_guard.py` | UserPromptSubmit; PostToolUse: Bash, Agent, Task, WebFetch | fails open, never blocks |
 | `interim_text.py` | UserPromptSubmit | fails open, never blocks |
 
 Each module can still be run alone for testing (`python3 hooks/git_gate.py < input.json`).
@@ -81,6 +84,24 @@ files (`cat`, `head`, `grep`, `sed`, `cp`, `base64`, redirects, `source`, nested
 and bare environment dumps (`env`, `printenv`, `set`, `export`, `declare -x`). Content written with Write/Edit/MultiEdit/NotebookEdit
 is scanned for GitHub, Anthropic, OpenAI-style, AWS, Slack tokens, private-key blocks and `api_key = "<long value>"`.
 Messages name what was blocked and never print the secret. If the hook input cannot be parsed but mentions a protected file, it blocks.
+
+Since 1.1.0 the file tools Read, Grep and Glob are not hooked. Add the deny rules below to `~/.claude/settings.json`
+(Claude Code applies `Read` deny rules to Grep and Glob on a best-effort basis), and mirror every `protect` glob as a
+`Read(...)` deny rule in the project's `.claude/settings.json`:
+
+```json
+"permissions": {
+  "deny": [
+    "Read(**/.env)", "Read(**/.envrc)", "Read(**/.env.local)", "Read(**/.env.*.local)",
+    "Read(**/.env.prod*)", "Read(**/.env.dev*)", "Read(**/.env.test)", "Read(**/.env.staging)",
+    "Read(**/*.pem)", "Read(**/*.key)", "Read(**/*.p12)", "Read(**/*.pfx)",
+    "Read(**/id_rsa)", "Read(**/id_ed25519)", "Read(**/id_ecdsa)", "Read(~/.ssh/**)",
+    "Read(**/*credentials*.json)", "Read(**/secrets.yaml)", "Read(**/secrets.yml)"
+  ]
+}
+```
+
+A `Read` deny rule also blocks Edit and Write on the same path.
 
 **git_gate** answers only `ask` or nothing, never `allow`:
 

@@ -26,7 +26,7 @@
       "name": "devflow",
       "source": "./plugins/devflow",
       "description": "Per-project dev workflow: secrets guard, git ask-gate with policies, commit format check, context-size warnings, begin/wrap/new-project/audit-setup skills and three review agents.",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "category": "workflow",
       "tags": [
         "hooks",

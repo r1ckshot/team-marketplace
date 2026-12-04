@@ -2,6 +2,20 @@
 
 Формат — [Keep a Changelog](https://keepachangelog.com/), версії — [SemVer](https://semver.org/).
 
+## [1.4.0] — 2026-12-04
+
+### Changed
+
+- `devflow` 1.0.0 → **1.1.0**: швидкість. Хук на кожен Read/Grep/Glob додавав
+  ~0.8 с на виклик (медіана Read 0.04 → 0.88 с за транскриптами 03–04.12).
+  - `pre_tool` більше не ловить Read, Grep, Glob; лишились Edit, Write,
+    MultiEdit, NotebookEdit, Bash. Захист читання секретів — permission
+    deny-правила; готовий список у README devflow, `protect`-глоби
+    дублюються як `Read(...)` deny у проєкті.
+  - `context_guard` на PostToolUse — лише після Bash, Agent, Task, WebFetch
+    (було — після кожного інструмента). На UserPromptSubmit без змін.
+  - Новий тест: жоден хук не має matcher-а на Read/Grep/Glob.
+
 ## [1.3.0] — 2026-12-03
 
 ### Removed

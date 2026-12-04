@@ -811,6 +811,15 @@ class Structure(unittest.TestCase):
                 for h in g["hooks"]:
                     self.assertIn("timeout", h)
 
+    def test_hot_read_tools_spawn_no_hook(self):
+        # Read/Grep/Glob are the most frequent tools; a hook process on each costs ~0.8 s.
+        # Read-side secret protection is done by permission deny rules (see README).
+        data = json.loads((HOOKS / "hooks.json").read_text(encoding="utf-8"))
+        for event in ("PreToolUse", "PostToolUse"):
+            for g in data["hooks"][event]:
+                tools = set(g.get("matcher", "*").split("|"))
+                self.assertTrue(tools.isdisjoint({"Read", "Grep", "Glob", "*", ""}), (event, g.get("matcher")))
+
     def test_descriptions_within_130_chars(self):
         import re
 
