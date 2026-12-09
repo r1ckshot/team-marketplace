@@ -844,6 +844,13 @@ class Structure(unittest.TestCase):
         manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest.get("engines"), {"claude-code": ">=2.1.323"})
 
+    def test_wrap_is_short_and_adaptive(self):
+        # Users found the fixed 8-step wrap too long: core steps always, the rest only on a trigger.
+        wrap = (PLUGIN / "skills" / "wrap" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertLessEqual(len(wrap.splitlines()), 60)
+        self.assertGreaterEqual(wrap.count("Only if"), 4)
+        self.assertIn("No agents, no audits", wrap)
+
     def test_wrap_asks_before_closing(self):
         # begin and the model itself must not close a session silently: wrap commits
         # (and pushes under the `branch`/`full` policies), so the user confirms first.

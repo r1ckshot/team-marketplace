@@ -1,83 +1,55 @@
 ---
 name: wrap
-description: Close a work session. Verify, update STATE and ROADMAP, propose decisions, prepare the commit, name the next model and effort.
+description: Close a work session. Short by default - state, cleanup, commit, report; verify, ROADMAP and decisions only when needed.
 ---
 
 # wrap - close the session
 
-A sequence, not advice. The commit comes last, because by then the documents must already be true.
-If a step cannot be done, stop and say which one; do not close around it.
-
 Start only when the user asked for it (typed `/wrap`, said "wrap", or answered yes to "Close the session now?").
 Otherwise, including after `begin` or a context-size notice, ask once: "Close the session now?" and wait.
 
-## 1. Nothing alive in the background
+Short by default. Steps marked "Only if" are skipped silently when their trigger does not hold.
+No agents, no audits, no re-running checks that already passed this session after the last edit.
+Every question for the user goes before the close, in one message; the closing reply asks nothing.
+If a step cannot be done, stop and say which one; do not close around it. The commit comes last.
 
-For every background agent or command: wait for it, or write down where it writes so the next session picks it up.
-An agent killed by a limit is not relaunched blindly.
+## 1. Background work - Only if an agent or command is still running
 
-## 2. Verify
+Wait for it, or write in STATE where it writes so the next session picks it up. Never relaunch one blindly.
 
-Run the project's verify command, in this order of lookup:
+## 2. Verify - Only if code or config changed since the last passing check this session
 
-1. `verify` in `.claude/devflow.json`
-2. the "verify" or "test" command named in `CLAUDE.md`
-3. the usual one for the stack (`make verify`, `npm test`, `pytest`, `cargo test`, `go test ./...`)
+Command lookup: `verify` in `.claude/devflow.json`, else the one named in `CLAUDE.md`, else the stack default
+(`npm test`, `pytest`, `cargo test`, `go test ./...`). Quote the result; a red check is fixed now.
+No verify command: say so and list what you checked by hand.
 
-Quote the result. A red check is fixed now, not "next time". If no verify command exists, say so and list what you checked by hand.
-Prove each "done when" item of the ROADMAP row with a command and its output or a fact with its source.
-Anything only the user can check is listed as "User must check: ..." and never ticked on trust.
+## 3. STATE.md
 
-## 3. Leave nothing behind
+Update `STATE.md` (repo root, else `docs/`), at most 60 lines: `## Where we are` (what works, measured or seen),
+`## Next` (the next concrete action), `## Blockers` (and who unblocks them). Closed items leave STATE.
+Do not claim the user approved or saw something they did not say.
 
-Delete scratch files, abandoned drafts and dead code this session created.
-Ask first about anything the session did not create.
+## 4. ROADMAP - Only if a stage was finished this session
 
-## 4. Update STATE.md
+Prove each "done when" item with an output or the user's words, then tick `[ ]` -> `[x]`. Things only the user
+can check are listed as "User must check: ..." and not ticked. Add model and effort to the next row if missing.
 
-Rewrite `STATE.md` (repo root, else `docs/`) with these sections and at most 60 lines in total:
+## 5. Decisions - Only if a decision was made that a later session could silently undo
 
-```markdown
-# State
-## Where we are
-- what works now, 1-3 lines, only facts that were measured or seen
-## Next
-1. the next concrete action and its first step
-## Blockers
-- the blocker and who or what unblocks it
-```
+Propose `## D-NN: <title>` with Decision / Why / Alternatives rejected. Write to `DECISIONS.md` only after a yes.
 
-Closed items leave STATE; git history keeps them. Do not claim the user approved or saw something they did not say.
+## 6. Cleanup
 
-## 5. Tick the ROADMAP row
+Delete scratch this session created. Anything it did not create: one line to the user, not deleted.
 
-Change the finished row from `[ ]` to `[x]`. Do not reword other rows.
-If the next row has no model or effort, add the recommendation.
+## 7. Commit
 
-## 6. Decisions
+Git policy from `.claude/devflow.json` (default `ask`). Stage by file name, never `-A` or `.`. One English line
+`type(scope): description`, at most 72 characters, plus the project's trailer; the `commit_format` hook checks it.
+`ask`: show files and message, ask once. `commit`: commit, ask before push. `branch`: commit and push the topic
+branch, ask before anything on main/master or a merge. `full`: commit and push. Never `--no-verify`.
 
-If a decision was made that a future session could silently undo (a choice between alternatives, a rejected option, a constraint), propose one `DECISIONS.md` entry per decision:
+## 8. Report
 
-```markdown
-## D-NN: <title>
-- Decision: ...
-- Why: ...
-- Alternatives rejected: ...
-```
-
-Show the proposed entries and write them only after the user says yes.
-
-## 7. Prepare the commit
-
-Read the git policy from `.claude/devflow.json` (default `ask`).
-
-- Stage files by name, never `git add -A` or `git add .`.
-- Message: one English line `type(scope): description`, at most 72 characters, no body, then the trailer if the project requires one (`Co-Authored-By: Claude <Model> <noreply@anthropic.com>` with the model that did the work). The `commit_format` hook enforces this.
-- Policy `ask`: show the file list and message, and ask once. Policy `commit`: commit, then ask before pushing. Policy `branch`: commit and push to the topic branch; ask before anything on main/master and before merging a PR. Policy `full`: commit and push.
-- The hooks ask on their own where required. Never bypass one and never use `--no-verify`.
-
-## 8. Closing reply
-
-Three lines: what was done, what was committed, what is next.
-The very last line: the recommended model and effort for the next session, with one short reason,
-for example `Next: Sonnet, medium - mechanical test writing.`
+Three lines: what was done, what was committed, what is next. Last line: model and effort for the next session
+with a short reason, for example `Next: Sonnet, medium - mechanical test writing.`
