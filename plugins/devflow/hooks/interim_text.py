@@ -27,15 +27,18 @@ BEGIN_RE = re.compile(r"^\s*begin\b", re.I)
 
 
 def is_begin(text: object) -> bool:
+    """True when text is a string starting with the "begin" keyword."""
     return isinstance(text, str) and bool(BEGIN_RE.match(text))
 
 
 def _content(entry: dict) -> object:
+    """Return the message content of a transcript entry, or None."""
     msg = entry.get("message")
     return msg.get("content") if isinstance(msg, dict) else None
 
 
 def is_prompt(entry: dict) -> bool:
+    """True when the entry is a real user prompt rather than meta or tool output."""
     if entry.get("type") != "user" or entry.get("isMeta") or entry.get("isSidechain"):
         return False
     c = _content(entry)
@@ -48,6 +51,7 @@ def is_prompt(entry: dict) -> bool:
 
 
 def prompt_text(entry: dict) -> str:
+    """Return the text of a prompt entry, joining text blocks when needed."""
     c = _content(entry)
     if isinstance(c, str):
         return c
@@ -89,6 +93,7 @@ def last_turn(text: str) -> tuple[list[dict], str]:
 
 
 def spoken(block: dict) -> str:
+    """Return the trimmed text or thinking content of a block, or an empty string."""
     if block.get("type") == "text":
         return str(block.get("text") or "").strip()
     if block.get("type") == "thinking":
@@ -97,6 +102,7 @@ def spoken(block: dict) -> str:
 
 
 def interim_messages(blocks: list[dict]) -> list[str]:
+    """Return spoken texts that occur before the last tool call in the blocks."""
     last_tool = max((i for i, b in enumerate(blocks) if b.get("type") == "tool_use"), default=-1)
     return [s for s in (spoken(b) for b in blocks[: max(last_tool, 0)]) if s]
 
@@ -120,6 +126,7 @@ def evaluate(data: dict) -> str | None:
 
 
 def main() -> int:
+    """Read the hook input, inject any reminder, and always return 0."""
     try:
         text = evaluate(json.loads(C.read_stdin() or "{}"))
         if text:
