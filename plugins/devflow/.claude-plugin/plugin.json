@@ -1,6 +1,6 @@
 {
   "name": "devflow",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "engines": { "claude-code": ">=2.1.323" },
   "description": "Per-project dev workflow guardrails: secrets guard, git ask-gate, commit format check, context-size warnings, plus begin/wrap/new-project/audit-setup skills and three review agents.",
   "author": {

@@ -4,8 +4,10 @@
 Current context = usage of the last main-chain assistant message in the transcript:
 input_tokens + cache_creation_input_tokens + cache_read_input_tokens.
 Thresholds `context.soft` / `context.hard` come from .claude/devflow.json
-(defaults 350000 / 400000). Each level fires once per session (state file keyed by
+(defaults 200000 / 250000). Each level fires once per session (state file keyed by
 session_id). The counter resets after /compact (context well below soft).
+A prompt like "work until it's done" silences both levels for the rest of the
+session; only one notice remains at KEEP_GOING_LIMIT.
 Never blocks; fails OPEN.
 """
 
@@ -13,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import time
 
@@ -21,6 +24,12 @@ import _common as C  # noqa: E402
 
 RESET_FRACTION = 0.6  # below this share of `soft` the flags are cleared (after /compact)
 STATE_MAX_AGE = 14 * 24 * 3600
+KEEP_GOING_LIMIT = 300_000
+_KEEP_GOING_RE = re.compile(
+    r"\b(?:work(?:ing)?|keep going)\b[^.!?\n]{0,20}?\b(?:un)?till?\b[^.!?\n]{0,15}?\b(?:done|finished)\b"
+    r"|\b(?:прац|роби)\w*[^.!?\n]{0,20}?(?:до кінця|(?:доки|поки) не (?:закінч|зроб|заверш))",
+    re.IGNORECASE,
+)
 
 
 def last_context_tokens(transcript: str) -> int | None:
@@ -66,6 +75,15 @@ def save_state(directory: str, path: str, state: dict) -> None:
 
 def evaluate(data: dict) -> tuple[str, str] | None:
     """(event, text) to inject, or None. Updates the once-per-session state."""
+    directory = state_dir()
+    path = os.path.join(directory, f"context-{C.session_key(str(data.get('session_id') or ''))}.json")
+    state = load_state(path)
+    prompt = data.get("prompt")
+    # Recorded before the transcript is read: the first prompt has no usage yet.
+    if isinstance(prompt, str) and not state.get("keep_going") and _KEEP_GOING_RE.search(prompt):
+        state["keep_going"] = True
+        save_state(directory, path, state)
+
     tp = data.get("transcript_path")
     if not isinstance(tp, str) or not os.path.isfile(tp):
         return None
@@ -74,25 +92,27 @@ def evaluate(data: dict) -> tuple[str, str] | None:
         return None
     cfg, _ = C.load_config(C.project_dir(data))
     soft, hard = cfg["context"]["soft"], cfg["context"]["hard"]
-    directory = state_dir()
-    path = os.path.join(directory, f"context-{C.session_key(str(data.get('session_id') or ''))}.json")
-    state = load_state(path)
 
+    keep_going = bool(state.get("keep_going"))
     if ctx < soft * RESET_FRACTION:
         if state.get("soft") or state.get("hard"):
-            save_state(directory, path, {})
+            save_state(directory, path, {"keep_going": True} if keep_going else {})
         return None
 
-    level = "hard" if ctx >= hard else "soft" if ctx >= soft else None
+    if keep_going:
+        hard = max(hard, KEEP_GOING_LIMIT)
+        level = "max" if ctx >= hard else None
+    else:
+        level = "hard" if ctx >= hard else "soft" if ctx >= soft else None
     if level is None or state.get(level):
         return None
     state["soft"] = True
-    if level == "hard":
-        state["hard"] = True
+    if level != "soft":
+        state[level] = state["hard"] = True
     save_state(directory, path, state)
 
     n = round(ctx / 1000)
-    if level == "hard":
+    if level != "soft":
         text = f"Context {n}k \u2265 {hard // 1000}k: stop and wrap now."
     else:
         text = (

@@ -66,7 +66,7 @@ def add_context(event: str, text: str) -> None:
 DEFAULTS = {
     "git": "ask",
     "commit": {"maxSubject": 72, "trailer": "required", "conventional": True},
-    "context": {"soft": 350000, "hard": 400000},
+    "context": {"soft": 200000, "hard": 250000},
     "protect": [],
 }
 GIT_POLICIES = ("ask", "commit", "branch", "full")

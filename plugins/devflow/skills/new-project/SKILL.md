@@ -42,10 +42,10 @@ For a team, also tell the user to enable branch protection on main in the hostin
 
 ## 4. Draft the ROADMAP
 
-Split the work into sessions that each fit one working block (roughly under 350k tokens of context).
+Split the work into sessions that each fit one working block (under 200k tokens of context; `[talk]` rows up to 300k).
 Every row has: goal, "done when" (a command or observable fact), model, effort.
 
-- Model and effort guide: scaffolding, mechanical edits and tests -> Sonnet, medium. Architecture, security, ambiguous design, hard debugging -> Opus, high. Recon, renames, bulk formatting -> Haiku, low.
+- Model and effort by kind of work: recon, renames, bulk formatting -> Haiku, low. Tests, docs, mechanical rows -> Sonnet, medium. A feature with a clear spec, edge-case bug fixes -> Sonnet, high. Architecture, design, ambiguous problems, planning -> Opus, high. Opus xhigh only for short targeted passes (pre-release review, money logic, security, stuck debugging), never a whole row.
 - Session 1 is the walking skeleton: the verify command runs green on an empty feature.
 
 ## 5. Propose

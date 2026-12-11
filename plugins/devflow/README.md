@@ -43,7 +43,7 @@ Defaults when the file is absent:
 {
   "git": "ask",
   "commit": { "maxSubject": 72, "trailer": "required", "conventional": true },
-  "context": { "soft": 350000, "hard": 400000 },
+  "context": { "soft": 200000, "hard": 250000 },
   "protect": []
 }
 ```
@@ -126,7 +126,8 @@ Messages it cannot read (`-F file`, editor, `$VAR`) are not checked. On a violat
 
 **context_guard** reads the last assistant message's usage (input + cache creation + cache read tokens).
 At `soft` it injects one reminder per session, at `hard` one more. State lives in `${CLAUDE_PLUGIN_DATA}/state`
-(or the system temp dir) and resets after `/compact`.
+(or the system temp dir) and resets after `/compact`. A prompt like "work until it's done" (or "працюй до кінця")
+silences both for the rest of the session; one notice remains at 300k (or `hard`, if higher).
 
 **interim_text** injects a one-line reminder when the previous reply put a text (or non-empty thinking) block between
 tool calls, and a kickoff note when the prompt starts with "begin".

@@ -499,8 +499,10 @@ class ContextGuard(Base):
             name=name,
         )
 
-    def fire(self, transcript, session="sess-1", event="UserPromptSubmit"):
+    def fire(self, transcript, session="sess-1", event="UserPromptSubmit", prompt=None):
         payload = {"hook_event_name": event, "session_id": session, "transcript_path": transcript, "cwd": self.proj}
+        if prompt is not None:
+            payload["prompt"] = prompt
         code, out, err = run_hook("context_guard.py", payload, self.proj)
         self.assertEqual(code, 0, err)
         return json.loads(out) if out.strip() else None
@@ -509,42 +511,64 @@ class ContextGuard(Base):
         self.assertIsNone(self.fire(self.usage_transcript(100_000)))
 
     def test_soft_fires_once(self):
-        t = self.usage_transcript(360_000)
+        t = self.usage_transcript(210_000)
         r = self.fire(t)
         h = r["hookSpecificOutput"]
         self.assertEqual(h["hookEventName"], "UserPromptSubmit")
-        self.assertIn("Context 360k", h["additionalContext"])
-        self.assertIn("finishing up to 400k", h["additionalContext"])
+        self.assertIn("Context 210k", h["additionalContext"])
+        self.assertIn("finishing up to 250k", h["additionalContext"])
         self.assertIn("wrap", h["additionalContext"])
         self.assertIsNone(self.fire(t))
 
     def test_hard_fires_once_and_after_soft(self):
-        self.assertIsNotNone(self.fire(self.usage_transcript(360_000)))
-        t = self.usage_transcript(410_000)
+        self.assertIsNotNone(self.fire(self.usage_transcript(210_000)))
+        t = self.usage_transcript(260_000)
         r = self.fire(t)
-        self.assertIn("410k", r["hookSpecificOutput"]["additionalContext"])
+        self.assertIn("260k", r["hookSpecificOutput"]["additionalContext"])
         self.assertIn("stop and wrap now", r["hookSpecificOutput"]["additionalContext"])
         self.assertIsNone(self.fire(t))
 
     def test_hard_directly_skips_soft_message(self):
-        r = self.fire(self.usage_transcript(420_000), session="direct")
+        r = self.fire(self.usage_transcript(270_000), session="direct")
         self.assertIn("stop and wrap now", r["hookSpecificOutput"]["additionalContext"])
-        self.assertIsNone(self.fire(self.usage_transcript(380_000), session="direct"))
+        self.assertIsNone(self.fire(self.usage_transcript(230_000), session="direct"))
 
     def test_post_tool_use_event_name(self):
-        r = self.fire(self.usage_transcript(370_000), session="p", event="PostToolUse")
+        r = self.fire(self.usage_transcript(220_000), session="p", event="PostToolUse")
         self.assertEqual(r["hookSpecificOutput"]["hookEventName"], "PostToolUse")
 
     def test_sessions_are_independent(self):
-        t = self.usage_transcript(370_000)
+        t = self.usage_transcript(220_000)
         self.assertIsNotNone(self.fire(t, session="a"))
         self.assertIsNotNone(self.fire(t, session="b"))
         self.assertIsNone(self.fire(t, session="a"))
 
     def test_reset_after_compact(self):
-        self.assertIsNotNone(self.fire(self.usage_transcript(370_000)))
+        self.assertIsNotNone(self.fire(self.usage_transcript(220_000)))
         self.assertIsNone(self.fire(self.usage_transcript(50_000)))
-        self.assertIsNotNone(self.fire(self.usage_transcript(370_000)))
+        self.assertIsNotNone(self.fire(self.usage_transcript(220_000)))
+
+    def test_work_until_done_silences_until_300k(self):
+        phrases = ("Work until it's done", "keep going till finished", "працюємо до кінця", "Працюй, поки не закінчиш")
+        for i, phrase in enumerate(phrases):
+            s = f"keep-{i}"
+            self.assertIsNone(self.fire(self.usage_transcript(50_000), session=s, prompt=phrase), phrase)
+            self.assertIsNone(self.fire(self.usage_transcript(260_000), session=s, event="PostToolUse"), phrase)
+            t = self.usage_transcript(310_000)
+            r = self.fire(t, session=s)
+            self.assertIn("stop and wrap now", r["hookSpecificOutput"]["additionalContext"], phrase)
+            self.assertIsNone(self.fire(t, session=s), phrase)
+
+    def test_work_until_done_survives_reset(self):
+        self.fire(self.usage_transcript(50_000), prompt="work until done")
+        self.assertIsNotNone(self.fire(self.usage_transcript(310_000)))
+        self.assertIsNone(self.fire(self.usage_transcript(50_000)))
+        self.assertIsNone(self.fire(self.usage_transcript(260_000)))
+
+    def test_ordinary_prompt_keeps_normal_thresholds(self):
+        for i, phrase in enumerate(("зроби звіт до кінця тижня", "is the work done?", "прочитай файл до кінця")):
+            r = self.fire(self.usage_transcript(220_000), session=f"n-{i}", prompt=phrase)
+            self.assertIsNotNone(r, phrase)
 
     def test_config_thresholds(self):
         self.config({"context": {"soft": 100000, "hard": 150000}})
