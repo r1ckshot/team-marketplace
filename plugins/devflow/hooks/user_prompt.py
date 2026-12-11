@@ -15,6 +15,7 @@ import _common as C  # noqa: E402
 
 
 def main() -> int:
+    """Run context_guard and interim_text, emitting merged additionalContext."""
     try:
         data = C.json.loads(C.read_stdin() or "{}")
         if not isinstance(data, dict):
