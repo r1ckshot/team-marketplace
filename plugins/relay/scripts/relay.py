@@ -2,6 +2,8 @@
 """relay: hand a small, specified coding job to a free external coding CLI.
 
     relay.py run <spec.md> [--repo DIR]   run one job and gate the diff
+    relay.py night [--out DIR]            run open TASKS.md lines, write patches and a report
+    relay.py publish <DIR>                open a PR for every patch that passed
     relay.py status                       lanes, quota left, leak check state
     relay.py check                        verify that no harness sends personal data
     relay.py login <opencode|copilot>     log in inside the isolated profile
@@ -18,6 +20,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
@@ -33,6 +36,8 @@ MODEL_LISTS = {
     "openrouter": "https://openrouter.ai/api/v1/models",
 }
 TIMEOUT = 15 * 60
+NIGHT_TIMEOUT = 60 * 60
+NIGHT_JOBS = 3
 _QUOTA = re.compile(r"\b429\b|rate.?limit|quota|too many requests", re.I)
 
 
@@ -321,6 +326,98 @@ def run_job(spec_path: Path, repo: Path, home: Path, timeout: int = TIMEOUT, all
     return result
 
 
+# --- night -------------------------------------------------------------------
+
+
+def _gh(args: list, repo: Path) -> str:
+    r = subprocess.run(["gh", *args], cwd=repo, capture_output=True, text=True, timeout=60, check=False)
+    if r.returncode:
+        raise Blocked(f"gh {args[0]} {args[1]} failed: {r.stderr.strip()}")
+    return r.stdout
+
+
+def night_done(repo: Path) -> set[str]:
+    """Task ids that already have an open or merged night PR."""
+    prs = json.loads(_gh(["pr", "list", "--state", "all", "--limit", "200", "--json", "headRefName,state"], repo))
+    found = (re.match(r"relay/night-\d{8}-(.+)$", p["headRefName"]) for p in prs if p["state"] != "CLOSED")
+    return {m[1] for m in found if m}
+
+
+def night(repo: Path, home: Path, out: Path, done: set[str], all_lanes: list | None = None) -> dict:
+    """Run up to NIGHT_JOBS tasks from TASKS.md. Writes patches and the report to `out`; pushes nothing."""
+    out.mkdir(parents=True, exist_ok=True)
+    start = time.monotonic()
+    jobs = []
+    for task_id, spec_text in core.parse_tasks(_read(repo / "TASKS.md")):
+        left = int(NIGHT_TIMEOUT - (time.monotonic() - start))
+        if len(jobs) == NIGHT_JOBS or left <= 0:
+            break
+        if task_id in done:
+            continue
+        spec = out / f"{task_id}.md"
+        spec.write_text(spec_text, "utf-8")
+        job = {"id": task_id, "passed": False}
+        try:
+            result = run_job(spec, repo, home, min(TIMEOUT, left), all_lanes)
+            job.update({k: result[k] for k in ("passed", "reason", "lane", "model", "diff_lines", "seconds")})
+            if result["passed"]:
+                shutil.copyfile(result["diff"], out / f"{task_id}.patch")
+        except (Blocked, ValueError) as e:
+            job["reason"] = str(e)
+        jobs.append(job)
+    report = {"date": f"{datetime.now(timezone.utc):%Y%m%d}", "jobs": jobs, "lanes": status(home)[1:]}
+    write_report(out, report)
+    return report
+
+
+def write_report(out: Path, report: dict) -> None:
+    rows = [
+        f"| {j['id']} | {'pass' if j['passed'] else j.get('reason')} | {j.get('lane', '-')} "
+        f"| {j.get('seconds', '-')} | {j.get('pr', '-')} |"
+        for j in report["jobs"]
+    ]
+    lines = [f"# relay night {report['date']}", "", "| task | result | lane | s | PR |", "|---|---|---|---|---|",
+             *rows, "", *(f"- {s}" for s in report["lanes"])]  # fmt: skip
+    (out / "report.md").write_text("\n".join(lines) + "\n", "utf-8")
+    (out / "report.json").write_text(json.dumps(report, indent=2), "utf-8")
+
+
+def _open_pr(repo: Path, out: Path, task_id: str, spec: dict, job: dict) -> str:
+    """Commit the patch on top of HEAD without touching the work tree, push it, open a PR."""
+    patch = out / f"{task_id}.patch"
+    rows = [r.split("\t", 2) for r in _git(["apply", "--numstat", "-z", patch], cwd=repo).decode().split("\0") if r]
+    why = core.gate_diff([r[2] for r in rows], spec["files"], sum(int(n) for r in rows for n in r[:2] if n.isdigit()))
+    if why:
+        raise Blocked(why)
+    env = os.environ | {"GIT_INDEX_FILE": str(out / "index")}
+    title = f"chore(relay): night task {task_id}"
+    _git(["read-tree", "HEAD"], env, repo)
+    _git(["apply", "--cached", patch], env, repo)
+    tree = _git(["write-tree"], env, repo).decode().strip()
+    sha = _git(["commit-tree", tree, "-p", "HEAD", "-m", title], env, repo).decode().strip()
+    branch = f"relay/night-{datetime.now(timezone.utc):%Y%m%d}-{task_id}"
+    _git(["push", "-q", "origin", f"{sha}:refs/heads/{branch}"], cwd=repo)
+    body = f"{spec['task']}\n\nLane `{job.get('lane')}`, model `{job.get('model')}`; gate and verify passed."
+    return _gh(["pr", "create", "--head", branch, "--title", title, "--body", body, "--label", "relay"], repo).strip()
+
+
+def publish(repo: Path, out: Path) -> dict:
+    """Turn the passed patches of a night run into PRs. The report and patches are untrusted input."""
+    report = json.loads((out / "report.json").read_text("utf-8"))
+    specs = dict(core.parse_tasks(_read(repo / "TASKS.md")))
+    for job in report["jobs"]:
+        if not job["passed"]:
+            continue
+        try:
+            if job["id"] not in specs:
+                raise Blocked("task is not open in TASKS.md")
+            job["pr"] = _open_pr(repo, out, job["id"], core.parse_spec(specs[job["id"]]), job)
+        except (Blocked, ValueError) as e:
+            job.update(passed=False, reason=f"no PR: {e}")
+    write_report(out, report)
+    return report
+
+
 # --- discovery ---------------------------------------------------------------
 
 
@@ -396,6 +493,12 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("spec", type=Path)
     run.add_argument("--repo", type=Path, default=Path.cwd())
     run.add_argument("--timeout", type=int, default=TIMEOUT)
+    night_cmd = sub.add_parser("night")
+    night_cmd.add_argument("--repo", type=Path, default=Path.cwd())
+    night_cmd.add_argument("--out", type=Path)
+    publish_cmd = sub.add_parser("publish")
+    publish_cmd.add_argument("out", type=Path)
+    publish_cmd.add_argument("--repo", type=Path, default=Path.cwd())
     sub.add_parser("status")
     sub.add_parser("check")
     sub.add_parser("login").add_argument("harness", choices=sorted(lanes.HARNESSES))
@@ -409,7 +512,15 @@ def main(argv: list[str] | None = None) -> int:
             result = run_job(args.spec, args.repo.resolve(), home, args.timeout)
             print(json.dumps(result, indent=2))
             return 0 if result["passed"] else 1
-        if args.cmd == "status":
+        if args.cmd == "night":
+            repo = args.repo.resolve()
+            out = (args.out or home / "reports" / f"{datetime.now(timezone.utc):%Y%m%d-%H%M%S}").resolve()
+            night(repo, home, out, night_done(repo))
+            print((out / "report.md").read_text("utf-8"))
+        elif args.cmd == "publish":
+            publish(args.repo.resolve(), args.out.resolve())
+            print((args.out / "report.md").read_text("utf-8"))
+        elif args.cmd == "status":
             print("\n".join(status(home)))
         elif args.cmd == "check":
             failed = 0

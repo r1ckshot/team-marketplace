@@ -43,3 +43,10 @@ Never delegate: multi-file features, unclear debugging, security, money logic.
 3. When it ends, read `result.json` output. `passed: true` means only that the gate held: now read the diff
    (`diff`), judge it, then `git apply` it. Do not read rejected diffs.
 4. Rejected: one retry with a tighter spec, else do the job yourself.
+
+## Night queue (public repositories)
+
+Add one line per job to `TASKS.md`; the paths must be committed:
+`- [ ] T1 Goal | files: a.py | verify: python -m unittest | tier: B`
+`templates/relay-night.yml` runs up to 3 open lines and opens `relay` PRs. Review them next session; merge only with
+the user's ok, then tick the line.

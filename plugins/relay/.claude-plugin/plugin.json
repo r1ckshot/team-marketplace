@@ -1,6 +1,6 @@
 {
   "name": "relay",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Hand small, specified coding jobs to free external coding CLIs: isolated profile, leak check, secret scrub, gated diff.",
   "author": {
     "name": "r1ckshot",

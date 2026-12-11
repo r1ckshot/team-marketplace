@@ -1,0 +1,61 @@
+name: relay-night
+# Public repositories only. Needs: TASKS.md in the root, and Settings > Actions > General >
+# "Allow GitHub Actions to create and approve pull requests".
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  # Model-written code runs here (verify), so this job has no write token.
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install relay and the free CLI
+        run: |
+          git clone -q --depth 1 https://github.com/r1ckshot/team-marketplace "$RUNNER_TEMP/tm"
+          npm install -g opencode-ai@1.19.6
+      - name: Run queued tasks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELAY_HOME: /var/tmp/relay-night
+        run: |
+          mkdir -p "$RELAY_HOME"
+          echo '{"disabled": ["copilot", "agy"]}' > "$RELAY_HOME/config.json"
+          python3 "$RUNNER_TEMP/tm/plugins/relay/scripts/relay.py" night --out "$RUNNER_TEMP/night"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: relay-night
+          path: ${{ runner.temp }}/night
+  publish:
+    needs: run
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: relay-night
+          path: ${{ runner.temp }}/night
+      - name: Open a PR for each task that passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git clone -q --depth 1 https://github.com/r1ckshot/team-marketplace "$RUNNER_TEMP/tm"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          gh label create relay --force
+          python3 "$RUNNER_TEMP/tm/plugins/relay/scripts/relay.py" publish "$RUNNER_TEMP/night"
+          cat "$RUNNER_TEMP/night/report.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: relay-night-report
+          path: ${{ runner.temp }}/night/report.*

@@ -38,6 +38,19 @@ coding CLI й читає лише diff, який пройшов перевірк
 - `<project>/.claude/relay.json`: `{"enabled": true, "class": "sensitive", "verify": "<команда>"}`.
 - `<project>/.relayignore`: файли, які ніколи не відправляти.
 
+## Нічна черга
+
+`TASKS.md` у корені проєкту, один рядок на задачу:
+
+```
+- [ ] T1 Add docstrings | files: a.py | verify: python -m unittest | tier: A
+```
+
+Для публічного репо скопіюй `templates/relay-night.yml` у `.github/workflows/`, увімкни в Settings → Actions → General
+«Allow GitHub Actions to create and approve pull requests» і запусти workflow вручну. За запуск до 3 задач; пройдені
+стають PR з міткою `relay`, звіт лежить у summary запуску. Модельний код (`verify`) виконується в job без права запису.
+Мерджить тільки людина; PR, відкриті через `GITHUB_TOKEN`, не запускають інші workflow.
+
 ## Команди
 
-`relay.py run <spec.md>` · `status` · `check` · `login <opencode|copilot>` · `discover`
+`relay.py run <spec.md>` · `night` · `publish <dir>` · `status` · `check` · `login <opencode|copilot>` · `discover`

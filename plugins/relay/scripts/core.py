@@ -137,6 +137,22 @@ def parse_spec(text: str) -> dict:
     }
 
 
+# --- night queue -------------------------------------------------------------
+
+_TASK = re.compile(r"^- \[ \] ([A-Za-z0-9][A-Za-z0-9_-]*) (.+)$")
+
+
+def parse_tasks(text: str) -> list[tuple[str, str]]:
+    """Open TASKS.md lines `- [ ] T1 task | files: a | verify: cmd` as (id, spec text)."""
+    out = []
+    for line in text.splitlines():
+        m = _TASK.match(line.strip())
+        if m:
+            task, *header = m[2].split(" | ")
+            out.append((m[1], "\n".join(header) + f"\n---\n{task}\n"))
+    return out
+
+
 # --- scrub -------------------------------------------------------------------
 
 _SECRET_NAMES = [

@@ -226,6 +226,67 @@ class Job(unittest.TestCase):
             self.run_job(Stub(self.script))
 
 
+class Night(unittest.TestCase):
+    """TASKS.md -> patches and report -> pushed branch and PR. gh is faked, origin is a local bare repo."""
+
+    setUp, write_spec = Job.setUp, Job.write_spec
+
+    def queue(self, *lines):
+        check = f'"{sys.executable}" -c "import sys; sys.path.insert(0, \'.\'); import a; assert a.X == 2"'
+        text = "".join(f"- [ ] {line} | verify: {check}\n" for line in lines)
+        (self.repo / "TASKS.md").write_text(f"# queue\n- [x] T0 ticked | files: a.py\n{text}")
+
+    def night(self, done=(), stub=None):
+        pool = [lane("l0", harness="stub0", model="m")]
+        with mock.patch.dict(lanes.HARNESSES, {"stub0": stub or Stub(self.script)}), mock.patch.object(
+            relay, "status", return_value=["home", "l0 ok"]
+        ):
+            return relay.night(self.repo, self.home, self.home / "out", set(done), pool)
+
+    def test_limit_done_and_bad_line(self):
+        self.queue("T1 x | files: ../a", "T2 x | files: a.py", "T3 x | files: a.py", "T4 x | files: a.py",
+                   "T5 x | files: a.py")  # fmt: skip
+        jobs = self.night(done=["T2"])["jobs"]
+        self.assertEqual([(j["id"], j["passed"]) for j in jobs], [("T1", False), ("T3", True), ("T4", True)])
+        self.assertTrue((self.home / "out" / "T3.patch").is_file())
+
+    def publish(self):
+        origin = self.repo.parent / "origin.git"
+        subprocess.run(["git", "init", "-q", "--bare", str(origin)], check=True)
+        for args in (["remote", "add", "origin", str(origin)], ["config", "user.name", "t"],
+                     ["config", "user.email", "t@t"]):  # fmt: skip
+            subprocess.run(["git", *args], cwd=self.repo, check=True)
+        with mock.patch.object(relay, "_gh", return_value="https://pr/1\n"):
+            report = relay.publish(self.repo, self.home / "out")
+        show = ["git", "--git-dir", str(origin), "for-each-ref", "--format=%(refname:short)"]
+        return report["jobs"][0], subprocess.run(show, capture_output=True, text=True, check=True).stdout.split()
+
+    def test_publish_pushes_a_branch_and_leaves_the_tree_alone(self):
+        self.queue("T1 Set X to 2 | files: a.py")
+        self.night()
+        job, branches = self.publish()
+        self.assertEqual(job.get("pr"), "https://pr/1", job)
+        self.assertRegex(branches[0], r"^relay/night-\d{8}-T1$")
+        self.assertEqual((self.repo / "a.py").read_text(), "X = 1\n")
+
+    def test_publish_rejects_a_tampered_patch(self):
+        self.queue("T1 Set X to 2 | files: a.py")
+        self.night()
+        patch = self.home / "out" / "T1.patch"
+        patch.write_bytes(patch.read_bytes().replace(b"a.py", b"c.py"))
+        job, branches = self.publish()
+        self.assertIn("outside", job["reason"])
+        self.assertEqual(branches, [])
+
+    def test_done_ids_come_from_open_and_merged_prs(self):
+        prs = [{"headRefName": "relay/night-20261211-T1", "state": "OPEN"},
+               {"headRefName": "relay/night-20261211-T2", "state": "CLOSED"},
+               {"headRefName": "relay/night-20261210-T-3", "state": "MERGED"},
+               {"headRefName": "feature", "state": "OPEN"}]  # fmt: skip
+        with mock.patch.object(relay, "_gh", return_value=json.dumps(prs)):
+            self.assertEqual(relay.night_done(self.repo), {"T1", "T-3"})
+
+
 class Leaks(unittest.TestCase):
     def test_silent_harness_is_not_trusted(self):
         self.assertIn("cannot be verified", lanes.leaks([], ["x"]))
