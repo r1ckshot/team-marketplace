@@ -2,6 +2,14 @@
 
 Формат — [Keep a Changelog](https://keepachangelog.com/), версії — [SemVer](https://semver.org/).
 
+## [1.9.0] — 2026-12-11
+
+### Added
+
+- `relay` **0.1.0**: делегування дрібних задач у opencode Zen і Copilot CLI з порожнім профілем, локальною
+  перевіркою витоків, scrub секретів і перевіркою diff. Щоденний workflow `relay-discover` оновлює список
+  безкоштовних моделей.
+
 ## [1.8.0] — 2026-12-11
 
 ### Changed

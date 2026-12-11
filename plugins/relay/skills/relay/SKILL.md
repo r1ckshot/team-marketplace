@@ -1,0 +1,45 @@
+---
+name: relay
+description: Use to hand a small, fully specified coding job (docstrings, tests for one module, lint or type fixes, a small bug with a failing test) to a free external coding CLI in the background and review only the gated diff, or to set relay up.
+---
+
+# relay - delegate a small job
+
+`R` below is `python "${CLAUDE_PLUGIN_ROOT}/scripts/relay.py"`.
+
+## Setup (first use, or when the user asks)
+
+1. Run `R status`.
+2. Ask which services to connect (multiSelect): opencode (free models, no login needed, no training),
+   Copilot (needs a Copilot plan; tell the user to turn off model training at github.com/settings/copilot).
+3. Give the user the command to run in their own terminal: `R login <harness>` with the full path filled in.
+   Never log in for them and never ask for keys or passwords in chat.
+4. The first line of `R status` shows the data folder. A custom `RELAY_HOME` must be outside the user profile (the
+   path is sent to the model). Ask which personal strings to block (name, email, IPs) and have the user put them in
+   `scrub.txt` in that folder, one per line.
+5. Run `R check`. A lane that fails the check is never used. Do not work around it.
+
+Never start `opencode`, `copilot` or `agy` directly on user data: only relay isolates them from personal files.
+
+## Delegate
+
+Delegate only: mechanical, fully specified work with a command that proves it is done.
+Never delegate: multi-file features, unclear debugging, security, money logic.
+
+1. Write `.relay/<id>.md` (keep `.relay/` gitignored). The files must be committed; relay sends HEAD.
+
+   ```
+   files: path/a.py, tests/test_a.py
+   context: path/b.py
+   verify: python -m unittest tests.test_a
+   tier: B
+   ---
+   Goal, exact signatures, constraints.
+   ```
+
+   `files` = the only files that may change. `context` = read-only. `tier`: A for tests, bugs and feature
+   slices; B for docs and renames.
+2. Run `R run .relay/<id>.md` with `run_in_background`.
+3. When it ends, read `result.json` output. `passed: true` means only that the gate held: now read the diff
+   (`diff`), judge it, then `git apply` it. Do not read rejected diffs.
+4. Rejected: one retry with a tighter spec, else do the job yourself.

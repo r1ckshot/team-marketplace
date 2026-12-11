@@ -1,0 +1,13 @@
+{
+  "name": "relay",
+  "version": "0.1.0",
+  "description": "Hand small, specified coding jobs to free external coding CLIs: isolated profile, leak check, secret scrub, gated diff.",
+  "author": {
+    "name": "r1ckshot",
+    "url": "https://github.com/r1ckshot"
+  },
+  "homepage": "https://github.com/r1ckshot/team-marketplace/tree/main/plugins/relay",
+  "repository": "https://github.com/r1ckshot/team-marketplace",
+  "license": "MIT",
+  "keywords": ["delegation", "agents", "opencode", "copilot", "skills"]
+}

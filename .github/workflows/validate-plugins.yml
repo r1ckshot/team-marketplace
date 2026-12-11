@@ -27,12 +27,20 @@ jobs:
           print('OK', len(m['plugins']), 'plugins, versions consistent')
           PY
 
+  # relay handles paths and processes differently on Windows, so test it there too
+  relay-windows:
+    runs-on: windows-latest
+    needs: static-validate
+    steps:
+      - uses: actions/checkout@v4
+      - run: python plugins/relay/tests/test_relay.py
+
   plugin-validate:
     runs-on: ubuntu-latest
     needs: static-validate
     strategy:
       matrix:
-        plugin: [devflow]
+        plugin: [devflow, relay]
     steps:
       - uses: actions/checkout@v4
       - name: Install Claude Code CLI (native, stable channel)

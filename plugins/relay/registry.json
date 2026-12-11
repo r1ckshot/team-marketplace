@@ -1,0 +1,51 @@
+{
+  "lanes": [
+    {
+      "id": "zen",
+      "harness": "opencode",
+      "provider": "zen",
+      "model": "opencode/deepseek-v4.1-flash-free",
+      "privacy": "no-train",
+      "tier": "A",
+      "limit": { "window": "unknown", "amount": null },
+      "signal": "429",
+      "source": "https://opencode.ai/docs/zen/",
+      "verified": "2026-12-11"
+    },
+    {
+      "id": "zen-hy4",
+      "harness": "opencode",
+      "provider": "zen",
+      "model": "opencode/hy4-flash-free",
+      "privacy": "no-train",
+      "tier": "B",
+      "limit": { "window": "unknown", "amount": null },
+      "signal": "429",
+      "source": "https://opencode.ai/docs/zen/",
+      "verified": "2026-12-11"
+    },
+    {
+      "id": "copilot",
+      "harness": "copilot",
+      "model": "auto",
+      "privacy": "unknown",
+      "tier": "A",
+      "limit": { "window": "month", "amount": null },
+      "signal": "usage output",
+      "last_resort": true,
+      "source": "https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-programmatic-reference",
+      "verified": "2026-12-11"
+    },
+    {
+      "id": "agy",
+      "harness": "agy",
+      "model": "gemini-4-hydrogen",
+      "privacy": "trains",
+      "tier": "A",
+      "limit": { "window": "week", "amount": null },
+      "signal": "agy usage",
+      "source": "https://antigravity.google/docs/cli-reference",
+      "verified": "2026-12-11"
+    }
+  ]
+}

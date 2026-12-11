@@ -1,0 +1,40 @@
+{
+  "date": "2026-12-11",
+  "providers": {
+    "zen": [
+      "big-pickle",
+      "deepseek-v4.1-flash-free",
+      "flint-v1.1-free",
+      "hy4-flash-free",
+      "iceman-free",
+      "jev-1.13-free",
+      "mimo-v2.6-flash-free",
+      "muse-ember-1.1-free",
+      "nemotron-3.5-lightning-free",
+      "nemotron-3.5-super-vl-free",
+      "seaglass-alpha-free",
+      "subq-savant-1.4-free"
+    ],
+    "openrouter": [
+      "google/gemma-4-26b-a4b-it:free",
+      "google/gemma-4-31b-it:free",
+      "google/lyria-3-clip-preview",
+      "google/lyria-3-pro-preview",
+      "liquid/lfm-3-1.7b:free",
+      "meta/muse-ember-1.1:free",
+      "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+      "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "nvidia/nemotron-3.5-lightning:free",
+      "nvidia/nemotron-3.5-super-vl:free",
+      "openrouter/free",
+      "recursive/flint-v1.1:free",
+      "scaledown/toolcall:free",
+      "~recursive/flint-latest:free"
+    ]
+  },
+  "pages": {
+    "https://opencode.ai/docs/zen/": "ce9e5c166c71c6d6",
+    "https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-programmatic-reference": "7dbaa8097bc3994e",
+    "https://antigravity.google/docs/cli-reference": "5413c4dc6beb12b0"
+  }
+}

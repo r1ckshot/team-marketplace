@@ -25,6 +25,19 @@
         "url": "https://github.com/r1ckshot"
       },
       "strict": true
+    },
+    {
+      "name": "relay",
+      "source": "./plugins/relay",
+      "description": "Hand small, specified coding jobs to free external coding CLIs: isolated profile, leak check, secret scrub, gated diff.",
+      "version": "0.1.0",
+      "category": "workflow",
+      "tags": ["skills", "agents", "delegation"],
+      "author": {
+        "name": "r1ckshot",
+        "url": "https://github.com/r1ckshot"
+      },
+      "strict": true
     }
   ],
   "renames": {

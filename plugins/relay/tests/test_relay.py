@@ -1,0 +1,288 @@
+#!/usr/bin/env python3
+"""Unit tests for relay. No network, no real coding CLI."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
+import core  # noqa: E402
+import lanes  # noqa: E402
+import relay  # noqa: E402
+
+NOW = datetime(2026, 12, 11, 15, 30, tzinfo=timezone.utc)  # a Friday
+
+
+def at(*a):
+    return datetime(*a, tzinfo=timezone.utc)
+
+
+def lane(id="x", window="day", amount=50, tier="A", privacy="no-train", **kw):
+    return {"id": id, "tier": tier, "privacy": privacy, "limit": {"window": window, "amount": amount}, **kw}
+
+
+def call(lane_id="x", ts=NOW, **kw):
+    return {"lane": lane_id, "ts": ts.isoformat(), **kw}
+
+
+class Windows(unittest.TestCase):
+    def test_each_window_type(self):
+        cases = {
+            "hour": (at(2026, 12, 11, 15), at(2026, 12, 11, 16)),
+            "day": (at(2026, 12, 11), at(2026, 12, 12)),
+            "week": (at(2026, 12, 7), at(2026, 12, 14)),
+            "month": (at(2026, 12, 1), at(2027, 1, 1)),
+            "unknown": (None, None),
+        }
+        for w, (start, reset) in cases.items():
+            with self.subTest(w):
+                self.assertEqual(core.window_start(w, NOW), start)
+                self.assertEqual(core.next_reset(w, NOW), reset)
+
+
+class Ledger(unittest.TestCase):
+    def test_remaining_counts_only_current_window(self):
+        log = [call(ts=at(2026, 12, 10, 9)), call(used=3), call(), call("other")]
+        self.assertEqual(core.remaining(lane(), log, NOW), 46)
+
+    def test_remaining_unknown(self):
+        self.assertIsNone(core.remaining(lane(window="unknown"), [], NOW))
+        self.assertIsNone(core.remaining(lane(amount=None), [], NOW))
+
+    def test_429_blocks_until_reset(self):
+        self.assertEqual(core.exhausted_until(lane(), [call(http_429=True)], NOW), at(2026, 12, 12))
+
+    def test_429_unknown_reset_backs_off(self):
+        log = [call(http_429=True)] * 3
+        self.assertEqual(core.exhausted_until(lane(window="unknown"), log, NOW), at(2026, 12, 11, 19, 30))
+        self.assertEqual(core.exhausted_until(lane(window="unknown"), log * 4, NOW), at(2026, 12, 12, 15, 30))
+
+    def test_success_clears_429(self):
+        self.assertIsNone(core.exhausted_until(lane(), [call(http_429=True), call()], NOW))
+
+
+class Choice(unittest.TestCase):
+    def test_order_and_filters(self):
+        lanes = [
+            lane("scarce", "month", last_resort=True),
+            lane("weekly", "week"),
+            lane("daily", "day"),
+            lane("weak", "hour", tier="B"),
+            lane("trains", "hour", privacy="trains"),
+            lane("unsure", "hour", privacy="unknown"),
+        ]
+
+        def ids(tier, private):
+            return [x["id"] for x in core.choose_lanes(lanes, tier, private, [], NOW)]
+
+        self.assertEqual(ids("A", True), ["daily", "weekly", "scarce"])
+        self.assertEqual(ids("B", True), ["daily", "weekly", "weak", "scarce"])
+        self.assertEqual(ids("A", False)[:2], ["trains", "unsure"])
+
+    def test_used_up_lane_is_skipped(self):
+        self.assertEqual(core.choose_lanes([lane(amount=1)], "A", False, [call()], NOW), [])
+
+
+class Spec(unittest.TestCase):
+    def test_parse(self):
+        s = core.parse_spec("files: a.py, t\\b.py\r\nverify: python -m unittest\r\ntier: b\r\n---\r\nAdd docstrings.\r\n")
+        self.assertEqual(s["files"], ["a.py", "t/b.py"])
+        self.assertEqual((s["tier"], s["verify"], s["task"]), ("B", "python -m unittest", "Add docstrings."))
+
+    def test_rejects(self):
+        for bad in ("no header", "tier: A\n---\ntask", "files: ../x\n---\nt", "files: /etc/x\n---\nt",
+                    "files: C:/x\n---\nt", "files: .git/config\n---\nt", "files: a\ntier: Z\n---\nt"):  # fmt: skip
+            with self.subTest(bad), self.assertRaises(ValueError):
+                core.parse_spec(bad)
+
+
+class Scrub(unittest.TestCase):
+    def test_paths(self):
+        for p in (".env", "a/.env.local", "prod.env", "k/server.pem", "id_rsa", "credentials.json", "secrets.yml"):
+            with self.subTest(p):
+                self.assertTrue(core.blocked_path(p, []))
+        for p in (".env.example", "id_rsa.pub", "hooks/secrets_guard.py", "id_utils.py"):
+            with self.subTest(p):
+                self.assertIsNone(core.blocked_path(p, []))
+
+    def test_relayignore(self):
+        for p in ("bot/money.py", "money.py"):
+            self.assertTrue(core.blocked_path(p, ["money.py"]))
+        self.assertTrue(core.blocked_path("internal/a/b.py", ["internal/"]))
+
+    def test_text(self):
+        token = "ghp_" + "a1B2" * 9  # built at runtime so no scanner sees a token here
+        self.assertEqual(core.scrub_text(f"x = {token}", []), "GitHub token")
+        hit = core.scrub_text("mail Someone@Example.org", ["someone@example.org"])
+        self.assertEqual(hit, "personal string #1 from scrub.txt")
+        self.assertIsNone(core.scrub_text('api_key = "your-example-key-goes-here"', ["nobody"]))
+
+
+class Gate(unittest.TestCase):
+    def test_gate(self):
+        self.assertIsNone(core.gate_diff(["a"], ["a", "b"], 10))
+        self.assertEqual(core.gate_diff([], ["a"], 0), "no changes")
+        self.assertIn("outside", core.gate_diff(["c"], ["a"], 1))
+        self.assertIn("limit", core.gate_diff(["a"], ["a"], 301))
+
+STUB = """
+import json, os, sys, urllib.request
+from pathlib import Path
+url, mode = os.environ.get("STUB_URL"), os.environ.get("STUB_MODE", "good")
+if url:
+    sent = sys.argv[1] + (os.environ.get("STUB_LEAK") or "")
+    urllib.request.urlopen(url, json.dumps({"messages": [{"content": sent}]}).encode()).read()
+elif mode == "good":
+    Path("a.py").write_text("X = 2\\n")
+elif mode == "extra":
+    Path("a.py").write_text("X = 2\\n")
+    Path("b.py").write_text("Y = 1\\n")
+elif mode == "quota":
+    sys.exit("HTTP 429 rate limit")
+"""
+
+
+class Stub:
+    """A fake harness: a Python script instead of a coding CLI."""
+
+    def __init__(self, script, mode="good", leak=""):
+        self.script, self.mode, self.leak = script, mode, leak
+
+    def find(self):
+        return sys.executable
+
+    def env(self, home, probe_url=None):
+        env = {"STUB_MODE": self.mode, "STUB_LEAK": self.leak}
+        return env | {"STUB_URL": probe_url} if probe_url else env
+
+    def command(self, exe, model, work, prompt, run_dir, probe=False):
+        return [exe, str(self.script), prompt]
+
+
+class Job(unittest.TestCase):
+    """End to end with real git and a stub harness. No network."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.repo, self.home, self.script = root / "repo", root / "relay", root / "stub.py"
+        self.repo.mkdir()
+        self.script.write_text(STUB)
+        (self.repo / "a.py").write_text("X = 1\n")
+        (self.repo / ".env").write_text("A=1\n")
+        for args in (["init", "-q"], ["add", "-A", "-f"], ["commit", "-q", "-m", "base"]):
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=self.repo, check=True)
+        self.spec = root / "job.md"
+        self.write_spec()
+        real_home = mock.patch.object(lanes.Path, "home", return_value=root / "nobody")
+        self.addCleanup(real_home.stop)
+        real_home.start()
+
+    def write_spec(self, files="a.py", verify="X == 2"):
+        check = f'"{sys.executable}" -c "import sys; sys.path.insert(0, \'.\'); import a; assert a.{verify}"'
+        self.spec.write_text(f"files: {files}\nverify: {check}\n---\nSet X to 2.\n")
+
+    def run_job(self, *stubs):
+        pool = [lane(f"l{i}", harness=f"stub{i}", model="m") for i in range(len(stubs))]
+        with mock.patch.dict(lanes.HARNESSES, {f"stub{i}": s for i, s in enumerate(stubs)}):
+            return relay.run_job(self.spec, self.repo, self.home, 60, pool)
+
+    def test_passing_job_returns_diff_and_leaves_repo_alone(self):
+        result = self.run_job(Stub(self.script))
+        self.assertTrue(result["passed"], result)
+        self.assertIn("+X = 2", Path(result["diff"]).read_text())
+        self.assertEqual((self.repo / "a.py").read_text(), "X = 1\n")
+        self.assertEqual(relay.read_ledger(self.home)[0]["outcome"], "gated")
+
+    def test_change_outside_spec_is_rejected(self):
+        self.assertIn("outside", self.run_job(Stub(self.script, "extra"))["reason"])
+
+    def test_failed_verify(self):
+        self.write_spec(verify="X == 3")
+        self.assertIn("verify failed", self.run_job(Stub(self.script))["reason"])
+
+    def test_quota_moves_to_next_lane(self):
+        result = self.run_job(Stub(self.script, "quota"), Stub(self.script))
+        self.assertEqual((result["lane"], result["passed"]), ("l1", True))
+        self.assertTrue(relay.read_ledger(self.home)[0]["http_429"])
+
+    def test_leaking_harness_never_gets_the_job(self):
+        self.home.mkdir()
+        (self.home / "scrub.txt").write_text("jane@private.test\n")
+        with self.assertRaisesRegex(relay.Blocked, "leak check failed: 1 personal"):
+            self.run_job(Stub(self.script, leak="jane@private.test"))
+        self.assertEqual(relay.read_ledger(self.home), [])
+
+    def test_secret_file_is_never_sent(self):
+        self.write_spec(files=".env")
+        with self.assertRaisesRegex(relay.Blocked, "secret file name"):
+            self.run_job(Stub(self.script))
+
+
+class Leaks(unittest.TestCase):
+    def test_silent_harness_is_not_trusted(self):
+        self.assertIn("cannot be verified", lanes.leaks([], ["x"]))
+
+    def test_json_escaping_does_not_hide_a_path(self):
+        body = '{"c": "%s C:\\\\Users\\\\jane"}' % lanes.PROBE_TASK
+        self.assertTrue(lanes.leaks([body], ["C:\\Users\\jane"]))
+
+    def test_isolated_env_has_no_real_profile(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"MY_TOKEN": "1"}):
+            env = lanes.isolated_env(Path(tmp))
+            self.assertNotIn("MY_TOKEN", env)
+            self.assertEqual(env["USERPROFILE"], tmp)
+            self.assertNotIn(str(Path.home()).lower() + os.sep, env["PATH"].lower())
+
+
+class Home(unittest.TestCase):
+    def test_default_path_does_not_name_the_user(self):
+        with mock.patch.dict(os.environ):
+            os.environ.pop("RELAY_HOME", None)
+            path = str(relay.relay_home()).lower()
+        self.assertNotIn(str(Path.home()).lower(), path)
+
+    def test_private_folder_stays_usable_by_its_owner(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            home = Path(tmp) / "relay"
+            relay.make_private(home)
+            relay.make_private(home)
+            (home / "x").write_text("ok")
+            self.assertEqual((home / "x").read_text(), "ok")
+
+
+class Discovery(unittest.TestCase):
+    def test_free_models_changed_page_and_unreadable_source(self):
+        zen = {"data": [{"id": "free", "cost": {"text": {"input": {"price": 0}, "output": {"price": 0}}}},
+                        {"id": "paid", "cost": {"text": {"input": {"price": 1}, "output": {"price": 2}}}}]}  # fmt: skip
+
+        def fetch(url):
+            if url == relay.MODEL_LISTS["zen"]:
+                return json.dumps(zen).encode()
+            if url == "page":
+                return b"<p>new terms</p>"
+            raise OSError
+
+        registry = {"lanes": [{"id": "z", "provider": "zen", "model": "opencode/gone", "source": "page"}]}
+        old = {"providers": {"openrouter": ["kept"]}, "pages": {"page": "old"}}
+        data, notes = relay.discover(old, registry, fetch)
+        self.assertEqual(data["providers"], {"zen": ["free"], "openrouter": ["kept"]})
+        self.assertEqual(len(notes), 3, notes)
+
+    def test_catalog_falls_back_to_bundled(self):
+        def offline(url):
+            raise OSError
+
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIn("providers", relay.catalog(Path(tmp), offline))
+
+
+if __name__ == "__main__":
+    unittest.main()
