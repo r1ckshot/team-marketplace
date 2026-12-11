@@ -24,6 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _common as C  # noqa: E402
 
 def _fn(name: str, pat: str) -> bool:
+    """Case-sensitive glob match used for protect patterns."""
     import fnmatch  # lazy: only needed for glob/protect checks
 
     return fnmatch.fnmatchcase(name, pat)
@@ -35,6 +36,7 @@ SAFE_ENV_SUFFIX = (".example", ".sample", ".template", ".dist")
 
 
 def _clean_base(path: str) -> str:
+    """Normalize a path to its lowercased base name for rule matching."""
     b = re.split(r"[\\/]", path.strip().strip("\"'"))[-1]
     b = b.split("::")[0]  # NTFS alternate data stream (.env::$DATA)
     b = re.sub(r"[. ]+$", "", b)  # Win32 ignores trailing dots and spaces
@@ -78,6 +80,7 @@ _GLOB_CANDIDATES = (
 
 
 def _expand_braces(b: str, depth: int = 0) -> list[str]:
+    """Expand simple shell-style brace alternatives such as .env{.local,}."""
     m = re.search(r"\{([^{}]*)\}", b)
     if not m or depth > 3:
         return [b]
@@ -106,6 +109,7 @@ def check_name(path: str, proj: str, protect: list[str], bash_token: bool = Fals
 
 
 def check_protect_globs(path: str, proj: str, protect: list[str]) -> str | None:
+    """Reason string when `path` matches a user-configured protect pattern."""
     if not protect:
         return None
     p = C.conv_path(path.strip().strip("\"'")).lower()
@@ -150,6 +154,7 @@ _PROC_ENVIRON = re.compile(r"^/proc/[^/]+/environ$")
 
 
 def _env_dump(name: str | None, rest: list[C.Word], wrappers: list[str]) -> str | None:
+    """Name of the environment-dumping command, or None if this is not one."""
     args = [w.text for w in rest if not w.redirect]
     if name is None:
         return "env" if "env" in wrappers else None
@@ -165,6 +170,7 @@ def _env_dump(name: str | None, rest: list[C.Word], wrappers: list[str]) -> str 
 
 
 def check_bash(cmd: str, proj: str, protect: list[str]) -> str | None:
+    """Reason string when a shell command would touch secrets or print the environment."""
     for seg in C.all_segments(cmd):
         name, idx, wrappers = C.cmd_word(seg)
         rest = seg.words[idx + 1 :] if name else seg.words
@@ -215,6 +221,7 @@ _PLACEHOLDER_SRC = r"(?i)example|your|placeholder|changeme|xxxx|\*{3,}|<|\{\{|du
 
 
 def scan_content(text: str) -> str | None:
+    """Label of the secret type found in text, or None if it looks safe."""
     if len(text) < 20:
         return None
     for label, src in _PATTERN_SRC:
@@ -229,6 +236,7 @@ def scan_content(text: str) -> str | None:
 
 
 def content_of(tool: str, ti: dict) -> list[str]:
+    """Content strings written or edited by the given tool input."""
     if tool == "Write":
         return [str(ti.get("content") or "")]
     if tool == "Edit":
@@ -248,6 +256,7 @@ _FALLBACK_RE = re.compile(
 
 
 def decide(data: dict) -> str | None:
+    """Short block reason for a parsed hook input, or None to allow it."""
     tool = data.get("tool_name") or ""
     ti = data.get("tool_input") or {}
     if not isinstance(ti, dict):
@@ -291,6 +300,7 @@ def evaluate(data: dict) -> str | None:
 
 
 def main() -> int:
+    """Read hook input from stdin, evaluate it, and return the process exit code."""
     raw = C.read_stdin()
     try:
         data = json.loads(raw)
