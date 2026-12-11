@@ -31,6 +31,7 @@ _PUSH_ARG_OPTS = {"--repo", "-o", "--push-option", "--receive-pack", "--exec", "
 
 
 def current_branch(directory: str | None) -> str | None:
+    """Current branch name in `directory`, or None if it cannot be determined."""
     if not directory:
         return None
     import subprocess  # lazy: only the branch check needs it
@@ -53,6 +54,7 @@ def current_branch(directory: str | None) -> str | None:
 
 
 def effective_dir(op: C.Op, proj: str) -> str | None:
+    """Directory the op ends up in after applying its cd arguments."""
     cur: str | None = proj
     for t in op.cds:
         cur = C.resolve_dir(cur, t)
@@ -103,6 +105,7 @@ def refspec_hits_main(spec: str, current: str | None) -> bool | None:
 
 
 def decide_op(op: C.Op, policy: str, proj: str) -> str | None:
+    """Ask reason for a single git/gh op under `policy`, or None to stay silent."""
     kind = op.kind
     if kind == "gh_pr_merge":
         return "gh pr merge needs confirmation"
@@ -184,6 +187,7 @@ def evaluate(data: dict) -> str | None:
 
 
 def main() -> int:
+    """Read the hook input, ask when needed, and exit successfully."""
     raw = C.read_stdin()
     try:
         data = json.loads(raw)
