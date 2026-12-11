@@ -69,6 +69,7 @@ def run(raw: str) -> tuple[list[str], list[str]]:
 
 
 def main() -> int:
+    """Read hook input from stdin, dispatch checks, and return the exit code."""
     raw = C.read_stdin()
     try:
         blocks, asks = run(raw)
