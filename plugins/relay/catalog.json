@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-12",
+  "date": "2026-12-14",
   "providers": {
     "zen": [
       "big-pickle",
@@ -28,12 +28,14 @@
       "openrouter/free",
       "recursive/flint-v1.1:free",
       "scaledown/toolcall:free",
-      "~recursive/flint-latest:free"
+      "z-ai/glm-5.3:free",
+      "~recursive/flint-latest:free",
+      "~z-ai/glm-latest:free"
     ]
   },
   "pages": {
     "https://opencode.ai/docs/zen/": "cbb095aaf8aa4e65",
-    "https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-programmatic-reference": "b51a1053d78b21a4",
-    "https://antigravity.google/docs/cli-reference": "8f7b3c058683b9a9"
+    "https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-programmatic-reference": "43336630b0b0044b",
+    "https://antigravity.google/docs/cli-reference": "d0d353f229dff7ab"
   }
 }
