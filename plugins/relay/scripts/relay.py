@@ -174,16 +174,15 @@ def _git(args: list, env: dict | None = None, cwd: Path | None = None) -> bytes:
 
 
 def project_policy(repo: Path) -> dict:
-    """no_train_only unless the repository is proven public and not marked sensitive."""
+    """All lanes in every repository, private or public; only `"class": "sensitive"` limits a project to no-train lanes.
+
+    What leaves the machine is still scrubbed for secrets and personal strings (`collect_files`).
+    """
     cfg = _json(repo / ".claude" / "relay.json", {})
     if cfg.get("enabled") is False:
         raise Blocked("relay is disabled for this project (.claude/relay.json)")
-    public = False
-    if cfg.get("class") != "sensitive" and shutil.which("gh"):
-        r = subprocess.run(["gh", "repo", "view", "--json", "visibility", "-q", ".visibility"], cwd=repo,
-                           capture_output=True, text=True, timeout=60, check=False)  # fmt: skip
-        public = r.returncode == 0 and r.stdout.strip() == "PUBLIC"
-    return {"no_train_only": not public, "verify": cfg.get("verify", ""), "suite": cfg.get("suite", "")}
+    return {"no_train_only": cfg.get("class") == "sensitive", "verify": cfg.get("verify", ""),
+            "suite": cfg.get("suite", "")}  # fmt: skip
 
 
 def collect_files(repo: Path, spec: dict, spec_text: str, personal: list[str]) -> dict[str, bytes]:

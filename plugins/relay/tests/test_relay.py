@@ -186,6 +186,26 @@ class Neurons(unittest.TestCase):
             self.assertNotIn("provider", json.loads(harness.env(Path("."))["OPENCODE_CONFIG_CONTENT"]))
 
 
+class Policy(unittest.TestCase):
+    def policy(self, cfg):
+        with tempfile.TemporaryDirectory() as tmp:
+            if cfg is not None:
+                (Path(tmp) / ".claude").mkdir()
+                (Path(tmp) / ".claude" / "relay.json").write_text(json.dumps(cfg), "utf-8")
+            return relay.project_policy(Path(tmp))
+
+    def test_every_repo_may_use_every_lane_unless_sensitive(self):
+        with mock.patch.object(relay.subprocess, "run", side_effect=AssertionError("must not ask GitHub")):
+            self.assertFalse(self.policy(None)["no_train_only"])
+            self.assertFalse(self.policy({"class": "private"})["no_train_only"])
+            self.assertTrue(self.policy({"class": "sensitive"})["no_train_only"])
+
+    def test_disabled_project_is_blocked_and_verify_is_read(self):
+        with self.assertRaises(relay.Blocked):
+            self.policy({"enabled": False})
+        self.assertEqual(self.policy({"verify": "pytest"})["verify"], "pytest")
+
+
 class LaneOptions(unittest.TestCase):
     base = {"OPENCODE_CONFIG_CONTENT": json.dumps({"share": "disabled"})}
 
