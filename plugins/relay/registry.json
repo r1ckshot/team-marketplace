@@ -19,7 +19,7 @@
       "provider": "zen",
       "model": "opencode/hy4-flash-free",
       "privacy": "no-train",
-      "tier": "B",
+      "tier": "A",
       "good_for": ["mechanical", "tests", "bug-test", "bug-symptom", "new-file", "multi-file"],
       "limit": { "window": "unknown", "amount": null },
       "signal": "429",

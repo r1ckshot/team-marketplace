@@ -45,7 +45,8 @@ Never delegate: multi-file features, unclear debugging, security, money logic.
    test suite, run after `verify`. `mutants:` for test jobs, `path :: find :: replace` joined by ` ;; `: relay
    plants each bug in a throwaway copy and rejects the job if the new tests still pass. Ready specs to copy:
    `templates/specs/` (`tests.md`, `bug-test.md`, `new-file.md`).
-2. Run `R run .relay/<id>.md` with `run_in_background`.
+2. Run `R run .relay/<id>.md --best-of 3` with `run_in_background`. Relay tries up to 3 different lanes, one after
+   another, and stops at the first result that passes; a model that fails once often passes on the next lane.
 3. When it ends, read `result.json` output. `passed: true` means only that the gate held: now read the diff
    (`diff`), judge it, then `git apply` it. Do not read rejected diffs.
 4. Rejected: one retry with a tighter spec, else do the job yourself.

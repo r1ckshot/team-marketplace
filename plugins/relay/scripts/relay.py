@@ -317,7 +317,33 @@ def verify(repo: Path, command: str, work: Path, changed: list[str], run_dir: Pa
         subprocess.run(["git", "worktree", "remove", "--force", str(tree)], cwd=repo, capture_output=True, check=False)
 
 
-def run_job(spec_path: Path, repo: Path, home: Path, timeout: int = TIMEOUT, all_lanes: list | None = None) -> dict:
+def run_best_of(spec_path: Path, repo: Path, home: Path, n: int, timeout: int = TIMEOUT,
+                all_lanes: list | None = None) -> dict:  # fmt: skip
+    """Try up to `n` different lanes, best lane first; stop at the first result that passes gate and verify.
+
+    A model that fails once can pass on the next run (pilot batch 3 vs 4), so a rejected result is not final until
+    `n` lanes have failed. Returns the passing result, else the last one, with `attempts` listing every try.
+    """
+    pool = all_lanes if all_lanes is not None else load_lanes(home, catalog(home))
+    attempts = []
+    result = None
+    for i in range(max(n, 1)):
+        try:
+            result = run_job(spec_path, repo, home, timeout, pool, f"-try{i + 1}" if n > 1 else "")
+        except Blocked:
+            if result is None:  # nothing ran at all: the caller needs the reason
+                raise
+            break  # no further lane is left
+        attempts.append({k: result[k] for k in ("lane", "passed", "reason", "diff_lines", "run_dir")})
+        if result["passed"]:
+            break
+        pool = [x for x in pool if x["id"] != result["lane"]]
+    result["attempts"] = attempts
+    return result
+
+
+def run_job(spec_path: Path, repo: Path, home: Path, timeout: int = TIMEOUT, all_lanes: list | None = None,
+            tag: str = "") -> dict:  # fmt: skip
     spec_text = _read(spec_path)
     spec = core.parse_spec(spec_text)
     policy = project_policy(repo)
@@ -333,7 +359,7 @@ def run_job(spec_path: Path, repo: Path, home: Path, timeout: int = TIMEOUT, all
     if not chosen:
         raise Blocked("no lane available (privacy, tier, quota or not installed); see `relay.py status`")
 
-    run_id = f"{now:%Y%m%d-%H%M%S}-{spec_path.stem}"
+    run_id = f"{now:%Y%m%d-%H%M%S}-{spec_path.stem}{tag}"
     run_dir = home / "runs" / run_id
     run_dir.mkdir(parents=True, exist_ok=True)
     (run_dir / "spec.md").write_text(spec_text, "utf-8")
@@ -538,6 +564,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("spec", type=Path)
     run.add_argument("--repo", type=Path, default=Path.cwd())
     run.add_argument("--timeout", type=int, default=TIMEOUT)
+    run.add_argument("--best-of", type=int, default=1, metavar="N", help="try up to N lanes until one passes")
     night_cmd = sub.add_parser("night")
     night_cmd.add_argument("--repo", type=Path, default=Path.cwd())
     night_cmd.add_argument("--out", type=Path)
@@ -554,7 +581,7 @@ def main(argv: list[str] | None = None) -> int:
         if not os.environ.get("RELAY_HOME") and args.cmd != "discover":
             make_private(home)
         if args.cmd == "run":
-            result = run_job(args.spec, args.repo.resolve(), home, args.timeout)
+            result = run_best_of(args.spec, args.repo.resolve(), home, args.best_of, args.timeout)
             print(json.dumps(result, indent=2))
             return 0 if result["passed"] else 1
         if args.cmd == "night":

@@ -171,6 +171,8 @@ if url:
     urllib.request.urlopen(url, json.dumps({"messages": [{"content": sent}]}).encode()).read()
 elif mode == "good":
     Path("a.py").write_text("X = 2\\n")
+elif mode == "wrong":
+    Path("a.py").write_text("X = 5\\n")
 elif mode == "crlf":
     Path("a.py").write_bytes(b"X = 2\\r\\n")
 elif mode == "extra":
@@ -282,6 +284,26 @@ class Job(unittest.TestCase):
         self.assertIn("mutant survived", self.run_job(Stub(self.script))["reason"])
         self.write_spec(extra="mutants: a.py :: nothing here :: x\n")
         self.assertIn("does not apply", self.run_job(Stub(self.script))["reason"])
+
+    def best_of(self, n, *stubs):
+        pool = [lane(f"l{i}", harness=f"stub{i}", model="m") for i in range(len(stubs))]
+        with mock.patch.dict(lanes.HARNESSES, {f"stub{i}": s for i, s in enumerate(stubs)}):
+            return relay.run_best_of(self.spec, self.repo, self.home, n, 60, pool)
+
+    def test_best_of_moves_to_the_next_lane_after_a_rejected_result(self):
+        bad, good = Stub(self.script, "wrong"), Stub(self.script)
+        one = self.best_of(1, bad, good)
+        self.assertFalse(one["passed"])
+        self.assertEqual(len(one["attempts"]), 1)
+        two = self.best_of(2, bad, good)
+        self.assertEqual((two["passed"], two["lane"]), (True, "l1"))
+        self.assertEqual([a["passed"] for a in two["attempts"]], [False, True])
+        self.assertNotEqual(two["attempts"][0]["run_dir"], two["attempts"][1]["run_dir"])
+
+    def test_best_of_stops_when_lanes_run_out(self):
+        result = self.best_of(3, Stub(self.script, "wrong"), Stub(self.script, "wrong"))
+        self.assertFalse(result["passed"])
+        self.assertEqual(len(result["attempts"]), 2)
 
     def test_kind_filters_lanes_and_credits_are_logged(self):
         class Paid(Stub):
