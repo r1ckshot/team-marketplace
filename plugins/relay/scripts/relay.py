@@ -182,7 +182,7 @@ def project_policy(repo: Path) -> dict:
         r = subprocess.run(["gh", "repo", "view", "--json", "visibility", "-q", ".visibility"], cwd=repo,
                            capture_output=True, text=True, timeout=60, check=False)  # fmt: skip
         public = r.returncode == 0 and r.stdout.strip() == "PUBLIC"
-    return {"no_train_only": not public, "verify": cfg.get("verify", "")}
+    return {"no_train_only": not public, "verify": cfg.get("verify", ""), "suite": cfg.get("suite", "")}
 
 
 def collect_files(repo: Path, spec: dict, spec_text: str, personal: list[str]) -> dict[str, bytes]:
@@ -240,6 +240,16 @@ def attempt(lane: dict, spec: dict, files: dict, run_dir: Path, home: Path, time
     (run_dir / "stderr").write_text(err, "utf-8")
 
     _git([*git, "add", "-A", "-f"], git_env, work)
+    staged = [p for p in _git([*git, "diff", "--cached", "--no-renames", "--name-only", "-z"], git_env, work)
+              .decode().split("\0") if p]  # fmt: skip
+    for path in staged:  # CRLF written by the model would turn a 2-line fix into a whole-file diff
+        target = work / path
+        if target.is_file():
+            data = target.read_bytes()
+            fixed = core.normalize_eol(data, files.get(path))
+            if fixed != data:
+                target.write_bytes(fixed)
+    _git([*git, "add", "-A", "-f"], git_env, work)
     diff = [*git, "diff", "--cached", "--no-renames"]
     changed = [p for p in _git([*diff, "--name-only", "-z"], git_env, work).decode().split("\0") if p]
     stat = _git([*diff, "--numstat"], git_env, work).decode().split("\n")
@@ -250,12 +260,18 @@ def attempt(lane: dict, spec: dict, files: dict, run_dir: Path, home: Path, time
     quota = bool((code != 0 or not changed) and _QUOTA.search(errors))
     infra = "timeout" if code is None else "quota" if quota else f"exit code {code}" if code else None
     reason = infra or core.gate_diff(changed, spec["files"], lines)
+    credits = getattr(harness, "credits", lambda _: None)(run_dir)
     return {"lane": lane["id"], "model": lane["model"], "changed": changed, "diff_lines": lines, "reason": reason,
-            "infra": bool(infra), "http_429": quota, "work": str(work)}  # fmt: skip
+            "infra": bool(infra), "http_429": quota, "credits": credits, "work": str(work)}  # fmt: skip
 
 
-def verify(repo: Path, command: str, work: Path, changed: list[str], run_dir: Path, home: Path, timeout: int):
-    """Apply the result to a throwaway full worktree and run the done-when command there."""
+def verify(repo: Path, command: str, work: Path, changed: list[str], run_dir: Path, home: Path, timeout: int,
+           suite: str = "", mutants: list | None = None) -> str | None:  # fmt: skip
+    """Apply the result to a throwaway full worktree and run the checks there.
+
+    Order: the done-when command, then the old suite, then each mutant (a deliberate bug the new tests must catch).
+    Returns the reason to reject, or None.
+    """
     tree = run_dir / "verify"
     _git(["worktree", "add", "-q", "--detach", tree, "HEAD"], cwd=repo)
     try:
@@ -266,11 +282,37 @@ def verify(repo: Path, command: str, work: Path, changed: list[str], run_dir: Pa
                 shutil.copyfile(work / path, target)
             else:
                 target.unlink(missing_ok=True)
-        # model-written code runs here: keep the empty profile, but the normal PATH for tools
-        env = lanes.isolated_env(home / "home") | {"PATH": os.environ.get("PATH", "")}
-        code, out, err = lanes.run_process(command, tree, env, timeout, shell=True)
-        (run_dir / "verify.log").write_text(out + err, "utf-8")
-        return code
+        # model-written code runs here: keep the empty profile, but the normal PATH for tools, and the user name
+        # that tools such as icacls need
+        keep = {k: os.environ[k] for k in ("PATH", "USERNAME", "USERDOMAIN") if k in os.environ}
+        # no .pyc: a same-size mutant written within one second would otherwise run the cached, unmutated code
+        env = lanes.isolated_env(home / "home") | keep | {"PYTHONDONTWRITEBYTECODE": "1"}
+        log = []
+
+        def run(cmd: str) -> int | None:
+            code, out, err = lanes.run_process(cmd, tree, env, timeout, shell=True)
+            log.append(f"$ {cmd}\n{out}{err}")
+            return code
+
+        try:
+            for name, cmd in (("verify", command), ("old suite", suite)):
+                if cmd and (code := run(cmd)) != 0:
+                    return f"{name} timed out" if code is None else f"{name} failed (exit {code})"
+            for path, find, replace in mutants or []:
+                target = tree / path
+                data = target.read_bytes() if target.is_file() else b""
+                if find.encode() not in data:
+                    return f"mutant does not apply: {find!r} not in {path}"
+                target.write_bytes(data.replace(find.encode(), replace.encode(), 1))
+                try:
+                    killed = run(command) != 0
+                finally:
+                    target.write_bytes(data)
+                if not killed:
+                    return f"mutant survived: {find!r} -> {replace!r} in {path}; the new tests do not catch it"
+            return None
+        finally:
+            (run_dir / "verify.log").write_text("\n".join(log), "utf-8")
     finally:
         subprocess.run(["git", "worktree", "remove", "--force", str(tree)], cwd=repo, capture_output=True, check=False)
 
@@ -287,7 +329,7 @@ def run_job(spec_path: Path, repo: Path, home: Path, timeout: int = TIMEOUT, all
     now = datetime.now(timezone.utc)
     pool = all_lanes if all_lanes is not None else load_lanes(home, catalog(home))
     usable = [x for x in pool if lanes.HARNESSES.get(x["harness"]) and lanes.HARNESSES[x["harness"]].find()]
-    chosen = core.choose_lanes(usable, spec["tier"], policy["no_train_only"], read_ledger(home), now)
+    chosen = core.choose_lanes(usable, spec["tier"], policy["no_train_only"], read_ledger(home), now, spec["kind"])
     if not chosen:
         raise Blocked("no lane available (privacy, tier, quota or not installed); see `relay.py status`")
 
@@ -307,8 +349,11 @@ def run_job(spec_path: Path, repo: Path, home: Path, timeout: int = TIMEOUT, all
         started = datetime.now(timezone.utc)
         result = attempt(lane, spec, files, run_dir, home, timeout)
         result["seconds"] = round((datetime.now(timezone.utc) - started).total_seconds())
-        log_call(home, {"ts": started.isoformat(), "lane": lane["id"], "job": run_id,
-                        "outcome": result["reason"] or "gated", "http_429": result["http_429"]})  # fmt: skip
+        entry = {"ts": started.isoformat(), "lane": lane["id"], "job": run_id,
+                 "outcome": result["reason"] or "gated", "http_429": result["http_429"]}  # fmt: skip
+        if result["credits"] is not None:  # a lane that reports its cost is counted in credits, not calls
+            entry["used"] = result["credits"]
+        log_call(home, entry)
         tried += 1
         if not result["infra"] or tried == 2:  # infra failure: next lane, once
             break
@@ -316,9 +361,8 @@ def run_job(spec_path: Path, repo: Path, home: Path, timeout: int = TIMEOUT, all
         raise Blocked("; ".join(skipped))
 
     if not result["reason"]:
-        code = verify(repo, command, Path(result["work"]), result["changed"], run_dir, home, timeout)
-        if code != 0:
-            result["reason"] = "verify timed out" if code is None else f"verify failed (exit {code})"
+        result["reason"] = verify(repo, command, Path(result["work"]), result["changed"], run_dir, home, timeout,
+                                  spec["suite"] or policy["suite"], spec["mutants"])  # fmt: skip
     shutil.rmtree(home / "jobs" / run_id, ignore_errors=True)
     result.pop("work")
     result.update(passed=not result["reason"], run_dir=str(run_dir), diff=str(run_dir / "diff.patch"), skipped=skipped)
@@ -480,7 +524,8 @@ def status(home: Path) -> list[str]:
         else:
             until = core.exhausted_until(lane, log, now)
             left = core.remaining(lane, log, now)
-            state = f"exhausted until {until:%Y-%m-%d %H:%M}Z" if until else f"left {'?' if left is None else left}"
+            unit = " credits" if lane["harness"] == "copilot" and left is not None else ""
+            state = f"exhausted until {until:%Y-%m-%d %H:%M}Z" if until else f"left {'?' if left is None else left}{unit}"
             state += ", leak check passed" if lane["harness"] in checked else ", leak check not run"
         out.append(f"{lane['id']:10} tier {lane['tier']} {lane['privacy']:8} {state}")
     return out

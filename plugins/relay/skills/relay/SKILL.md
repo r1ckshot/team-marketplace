@@ -39,6 +39,12 @@ Never delegate: multi-file features, unclear debugging, security, money logic.
 
    `files` = the only files that may change. `context` = read-only. `tier`: A for tests, bugs and feature
    slices; B for docs and renames.
+
+   Optional lines: `kind:` one of `mechanical, tests, bug-test, bug-symptom, new-file, multi-file` (relay then
+   skips lanes whose `good_for` does not list it; Copilot is not used for `bug-symptom`). `suite:` the old
+   test suite, run after `verify`. `mutants:` for test jobs, `path :: find :: replace` joined by ` ;; `: relay
+   plants each bug in a throwaway copy and rejects the job if the new tests still pass. Ready specs to copy:
+   `templates/specs/` (`tests.md`, `bug-test.md`, `new-file.md`).
 2. Run `R run .relay/<id>.md` with `run_in_background`.
 3. When it ends, read `result.json` output. `passed: true` means only that the gate held: now read the diff
    (`diff`), judge it, then `git apply` it. Do not read rejected diffs.

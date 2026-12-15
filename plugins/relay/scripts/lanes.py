@@ -93,6 +93,14 @@ class Copilot:
                 "--no-ask-user", "--no-auto-update", "--output-format=json",
                 "--usage-output-file", str(run_dir / "usage.json")]  # fmt: skip
 
+    def credits(self, run_dir: Path) -> float | None:
+        """AI credits the run spent (totalNanoAiu / 1e9), or None when the usage file is missing or unreadable."""
+        try:
+            nano = json.loads((run_dir / "usage.json").read_text("utf-8"))["totalNanoAiu"]
+            return round(float(nano) / 1e9, 4)
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
 
 HARNESSES = {"opencode": OpenCode(), "copilot": Copilot()}  # agy: no offline check yet, so no runner
 

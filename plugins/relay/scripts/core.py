@@ -74,17 +74,23 @@ def remaining(lane: dict, ledger: list[dict], now: datetime) -> int | None:
     if amount is None or start is None:
         return None
     used = sum(e.get("used", 1) for e in ledger if e.get("lane") == lane["id"] and _ts(e) >= start)
-    return max(amount - used, 0)
+    return max(round(amount - used, 2), 0)  # `used` may be a fraction of a credit (Copilot)
 
 
 # --- lane choice -------------------------------------------------------------
 
 
-def choose_lanes(lanes: list[dict], tier: str, no_train_only: bool, ledger: list[dict], now: datetime) -> list[dict]:
-    """Eligible lanes, best first: last-resort lanes last, then tier, then the soonest reset."""
+def choose_lanes(lanes: list[dict], tier: str, no_train_only: bool, ledger: list[dict], now: datetime,
+                 kind: str = "") -> list[dict]:  # fmt: skip
+    """Eligible lanes, best first: last-resort lanes last, then tier, then the soonest reset.
+
+    A lane with a `good_for` list is skipped for a job `kind` that is not in it; no list or no kind means no filter.
+    """
     out = []
     for lane in lanes:
         if TIERS[lane["tier"]] > TIERS[tier]:
+            continue
+        if kind and lane.get("good_for") and kind not in lane["good_for"]:
             continue
         if no_train_only and lane.get("privacy") != "no-train":  # unknown counts as "trains"
             continue
@@ -128,13 +134,32 @@ def parse_spec(text: str) -> dict:
     tier = meta.get("tier", "A").upper()
     if tier not in TIERS:
         raise ValueError(f"unknown tier {tier!r}")
+    mutants = [parse_mutant(m) for m in meta.get("mutants", "").split(";;") if m.strip()]
     return {
         "files": files,
         "context": [_safe_rel(f) for f in meta.get("context", "").split(",") if f.strip()],
         "verify": meta.get("verify", ""),
+        "suite": meta.get("suite", ""),
+        "kind": meta.get("kind", "").lower(),
+        "mutants": mutants,
         "tier": tier,
         "task": body.strip(),
     }
+
+
+def parse_mutant(text: str) -> tuple[str, str, str]:
+    """`path :: find :: replace` -> (path, find, replace): a deliberate bug the new tests must catch."""
+    parts = [p.strip() for p in text.split("::")]
+    if len(parts) != 3 or not parts[1] or parts[1] == parts[2]:
+        raise ValueError(f"mutant must be 'path :: find :: replace' with different texts: {text.strip()!r}")
+    return _safe_rel(parts[0]), parts[1], parts[2]
+
+
+def normalize_eol(new: bytes, old: bytes | None) -> bytes:
+    """Models often write CRLF on Windows. Keep CRLF only if the file at HEAD already had it."""
+    if b"\0" in new or (old is not None and b"\r\n" in old):
+        return new
+    return new.replace(b"\r\n", b"\n")
 
 
 # --- night queue -------------------------------------------------------------

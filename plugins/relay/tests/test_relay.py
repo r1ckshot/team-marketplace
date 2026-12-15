@@ -88,12 +88,43 @@ class Choice(unittest.TestCase):
     def test_used_up_lane_is_skipped(self):
         self.assertEqual(core.choose_lanes([lane(amount=1)], "A", False, [call()], NOW), [])
 
+    def test_kind_uses_good_for(self):
+        pool = [lane("any"), lane("tests-only", good_for=["tests"]), lane("both", good_for=["tests", "bug-symptom"])]
+
+        def ids(kind):
+            return sorted(x["id"] for x in core.choose_lanes(pool, "A", False, [], NOW, kind))
+
+        self.assertEqual(ids(""), ["any", "both", "tests-only"])
+        self.assertEqual(ids("tests"), ["any", "both", "tests-only"])
+        self.assertEqual(ids("bug-symptom"), ["any", "both"])
+
+    def test_fractional_credits(self):
+        log = [call(used=0.4), call(used=0.25)]
+        self.assertEqual(core.remaining(lane(amount=200), log, NOW), 199.35)
+
 
 class Spec(unittest.TestCase):
     def test_parse(self):
         s = core.parse_spec("files: a.py, t\\b.py\r\nverify: python -m unittest\r\ntier: b\r\n---\r\nAdd docstrings.\r\n")
         self.assertEqual(s["files"], ["a.py", "t/b.py"])
         self.assertEqual((s["tier"], s["verify"], s["task"]), ("B", "python -m unittest", "Add docstrings."))
+
+    def test_suite_kind_and_mutants(self):
+        s = core.parse_spec("files: a.py\nsuite: pytest\nkind: Tests\nmutants: a.py :: x < 1 :: x <= 1 ;; b/c.py :: + :: -\n"
+                            "---\nt")  # fmt: skip
+        self.assertEqual((s["suite"], s["kind"]), ("pytest", "tests"))
+        self.assertEqual(s["mutants"], [("a.py", "x < 1", "x <= 1"), ("b/c.py", "+", "-")])
+
+    def test_bad_mutants(self):
+        for bad in ("a.py :: x", "a.py :: x :: x", "../a.py :: x :: y", "a.py ::  :: y"):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                core.parse_spec(f"files: a.py\nmutants: {bad}\n---\nt")
+
+    def test_line_endings(self):
+        self.assertEqual(core.normalize_eol(b"a\r\nb\r\n", b"a\nb\n"), b"a\nb\n")
+        self.assertEqual(core.normalize_eol(b"a\r\n", None), b"a\n")
+        self.assertEqual(core.normalize_eol(b"a\r\nb\r\n", b"a\r\nb\r\n"), b"a\r\nb\r\n")
+        self.assertEqual(core.normalize_eol(b"\0\r\n", b"x"), b"\0\r\n")
 
     def test_rejects(self):
         for bad in ("no header", "tier: A\n---\ntask", "files: ../x\n---\nt", "files: /etc/x\n---\nt",
@@ -140,6 +171,8 @@ if url:
     urllib.request.urlopen(url, json.dumps({"messages": [{"content": sent}]}).encode()).read()
 elif mode == "good":
     Path("a.py").write_text("X = 2\\n")
+elif mode == "crlf":
+    Path("a.py").write_bytes(b"X = 2\\r\\n")
 elif mode == "extra":
     Path("a.py").write_text("X = 2\\n")
     Path("b.py").write_text("Y = 1\\n")
@@ -185,9 +218,9 @@ class Job(unittest.TestCase):
         self.addCleanup(real_home.stop)
         real_home.start()
 
-    def write_spec(self, files="a.py", verify="X == 2"):
+    def write_spec(self, files="a.py", verify="X == 2", extra=""):
         check = f'"{sys.executable}" -c "import sys; sys.path.insert(0, \'.\'); import a; assert a.{verify}"'
-        self.spec.write_text(f"files: {files}\nverify: {check}\n---\nSet X to 2.\n")
+        self.spec.write_text(f"files: {files}\nverify: {check}\n{extra}---\nSet X to 2.\n")
 
     def run_job(self, *stubs):
         pool = [lane(f"l{i}", harness=f"stub{i}", model="m") for i in range(len(stubs))]
@@ -224,6 +257,45 @@ class Job(unittest.TestCase):
         self.write_spec(files=".env")
         with self.assertRaisesRegex(relay.Blocked, "secret file name"):
             self.run_job(Stub(self.script))
+
+    def test_crlf_from_the_model_does_not_inflate_the_diff(self):
+        result = self.run_job(Stub(self.script, "crlf"))
+        self.assertTrue(result["passed"], result)
+        self.assertNotIn(b"\r", Path(result["diff"]).read_bytes())
+        self.assertEqual(result["diff_lines"], 2)
+
+    def test_verify_keeps_the_user_name(self):
+        check = f'"{sys.executable}" -c "import os; assert os.environ.get(\'USERNAME\') == \'tester\'"'
+        self.spec.write_text(f"files: a.py\nverify: {check}\n---\nSet X to 2.\n")
+        with mock.patch.dict(os.environ, {"USERNAME": "tester"}):
+            self.assertTrue(self.run_job(Stub(self.script))["passed"])
+
+    def test_old_suite_runs_after_verify(self):
+        fail = f'suite: "{sys.executable}" -c "raise SystemExit(3)"\n'
+        self.write_spec(extra=fail)
+        self.assertEqual(self.run_job(Stub(self.script))["reason"], "old suite failed (exit 3)")
+
+    def test_mutant_caught_passes_and_surviving_mutant_rejects(self):
+        self.write_spec(extra="mutants: a.py :: X = 2 :: X = 3\n")
+        self.assertTrue(self.run_job(Stub(self.script))["passed"])
+        self.write_spec(verify="__name__ == 'a'", extra="mutants: a.py :: X = 2 :: X = 3\n")  # weak check
+        self.assertIn("mutant survived", self.run_job(Stub(self.script))["reason"])
+        self.write_spec(extra="mutants: a.py :: nothing here :: x\n")
+        self.assertIn("does not apply", self.run_job(Stub(self.script))["reason"])
+
+    def test_kind_filters_lanes_and_credits_are_logged(self):
+        class Paid(Stub):
+            def credits(self, run_dir):
+                return 0.4
+
+        self.write_spec(extra="kind: bug-symptom\n")
+        pool = [lane("l0", harness="stub0", model="m", good_for=["tests"])]
+        with mock.patch.dict(lanes.HARNESSES, {"stub0": Paid(self.script)}):
+            with self.assertRaisesRegex(relay.Blocked, "no lane available"):
+                relay.run_job(self.spec, self.repo, self.home, 60, pool)
+            self.write_spec(extra="kind: tests\n")
+            self.assertTrue(relay.run_job(self.spec, self.repo, self.home, 60, pool)["passed"])
+        self.assertEqual(relay.read_ledger(self.home)[0]["used"], 0.4)
 
 
 class Night(unittest.TestCase):
