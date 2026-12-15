@@ -550,7 +550,7 @@ def status(home: Path) -> list[str]:
         else:
             until = core.exhausted_until(lane, log, now)
             left = core.remaining(lane, log, now)
-            unit = " credits" if lane["harness"] == "copilot" and left is not None else ""
+            unit = {"copilot": " credits", "opencode-cf": " neurons"}.get(lane["harness"], "") if left is not None else ""
             state = f"exhausted until {until:%Y-%m-%d %H:%M}Z" if until else f"left {'?' if left is None else left}{unit}"
             state += ", leak check passed" if lane["harness"] in checked else ", leak check not run"
         out.append(f"{lane['id']:10} tier {lane['tier']} {lane['privacy']:8} {state}")

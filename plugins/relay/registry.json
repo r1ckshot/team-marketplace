@@ -27,6 +27,21 @@
       "verified": "2026-12-11"
     },
     {
+      "id": "cf-gpt-oss",
+      "harness": "opencode-cf",
+      "provider": "cloudflare",
+      "model": "cloudflare/@cf/openai/gpt-oss-120b",
+      "privacy": "no-train",
+      "tier": "B",
+      "good_for": ["mechanical", "tests", "bug-test", "bug-symptom", "new-file"],
+      "limit": { "window": "day", "amount": 10000 },
+      "signal": "error",
+      "last_resort": true,
+      "probes": "T1-T3 3/3 on 2026-12-15 (one run each)",
+      "source": "https://developers.cloudflare.com/workers-ai/platform/pricing/",
+      "verified": "2026-12-15"
+    },
+    {
       "id": "copilot",
       "harness": "copilot",
       "model": "auto",

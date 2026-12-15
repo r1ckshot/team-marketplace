@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -71,6 +72,45 @@ class OpenCode:
         return [exe, "run", "--format", "json", "-m", model, "--dir", str(work), prompt]
 
 
+class OpenCodeCloudflare(OpenCode):
+    """opencode on Cloudflare Workers AI (OpenAI-compatible). Account id and token come from the caller's environment."""
+
+    models = ("@cf/openai/gpt-oss-120b", "@cf/qwen/qwen2.5-coder-32b-instruct")
+    # neurons per million tokens (input, output): https://developers.cloudflare.com/workers-ai/platform/pricing/
+    rates = {"gpt-oss-120b": (31818, 68182), "qwen2.5-coder-32b": (60000, 90909)}
+
+    model = ""  # the model of the latest `command()`: stdout does not name it, and jobs run one at a time
+
+    def command(self, exe: str, model: str, work: Path, prompt: str, run_dir: Path, probe: bool = False) -> list[str]:
+        self.model = model
+        return super().command(exe, model, work, prompt, run_dir, probe)
+
+    def credits(self, run_dir: Path) -> float | None:
+        """Neurons the run spent, from the per-step token counts in stdout; None if the model or file is unknown."""
+        try:
+            text = (run_dir / "stdout").read_text("utf-8")
+        except OSError:
+            return None
+        rate = next((r for name, r in self.rates.items() if name in self.model), None)
+        steps = re.findall(r'"tokens":\{"total":\d+,"input":(\d+),"output":(\d+),"reasoning":(\d+)', text)
+        if rate is None or not steps:
+            return None
+        tin = sum(int(i) for i, _, _ in steps)
+        tout = sum(int(o) + int(r) for _, o, r in steps)  # reasoning tokens are billed as output
+        return round((tin * rate[0] + tout * rate[1]) / 1e6, 1)
+
+    def env(self, home: Path, probe_url: str | None = None) -> dict:
+        env = super().env(home, probe_url)
+        account, token = os.environ.get("CLOUDFLARE_ACCOUNT_ID"), os.environ.get("CLOUDFLARE_API_TOKEN")
+        if probe_url or not (account and token):
+            return env
+        config = json.loads(env["OPENCODE_CONFIG_CONTENT"])
+        config["provider"] = {"cloudflare": {"npm": "@ai-sdk/openai-compatible", "models": {m: {} for m in self.models},
+                                             "options": {"baseURL": f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1",
+                                                         "apiKey": token}}}  # fmt: skip
+        return env | {"OPENCODE_CONFIG_CONTENT": json.dumps(config)}
+
+
 class Copilot:
     login_args = ["login"]
 
@@ -102,7 +142,7 @@ class Copilot:
             return None
 
 
-HARNESSES = {"opencode": OpenCode(), "copilot": Copilot()}  # agy: no offline check yet, so no runner
+HARNESSES = {"opencode": OpenCode(), "opencode-cf": OpenCodeCloudflare(), "copilot": Copilot()}  # agy: no offline check yet, so no runner
 
 
 # --- process -----------------------------------------------------------------

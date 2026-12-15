@@ -103,6 +103,40 @@ class Choice(unittest.TestCase):
         self.assertEqual(core.remaining(lane(amount=200), log, NOW), 199.35)
 
 
+class Neurons(unittest.TestCase):
+    def run_dir(self, text):
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: [p.unlink() for p in d.iterdir()] or d.rmdir())
+        if text is not None:
+            (d / "stdout").write_text(text, "utf-8")
+        return d
+
+    def test_gpt_oss_cost_from_step_tokens(self):
+        step = '{"tokens":{"total":0,"input":%d,"output":%d,"reasoning":%d}}\n'
+        harness = lanes.HARNESSES["opencode-cf"]
+        with mock.patch.object(harness, "model", "cloudflare/@cf/openai/gpt-oss-120b"):
+            cost = harness.credits(self.run_dir(step % (1000, 100, 50) + step % (2000, 10, 0)))
+        # input 3000 * 31818 + output 160 * 68182, per million
+        self.assertEqual(cost, round((3000 * 31818 + 160 * 68182) / 1e6, 1))
+
+    def test_unknown_model_or_missing_file_is_none(self):
+        harness = lanes.HARNESSES["opencode-cf"]
+        with mock.patch.object(harness, "model", "cloudflare/@cf/openai/gpt-oss-120b"):
+            self.assertIsNone(harness.credits(self.run_dir(None)))
+        with mock.patch.object(harness, "model", "cloudflare/@cf/other/model"):
+            self.assertIsNone(harness.credits(self.run_dir('{"tokens":{"total":1,"input":1,"output":0,"reasoning":0}}')))
+
+    def test_lane_gets_provider_config_only_with_credentials(self):
+        harness = lanes.HARNESSES["opencode-cf"]
+        with mock.patch.dict(os.environ, {"CLOUDFLARE_ACCOUNT_ID": "acc", "CLOUDFLARE_API_TOKEN": "tok"}):
+            cfg = json.loads(harness.env(Path("."))["OPENCODE_CONFIG_CONTENT"])
+            self.assertIn("/accounts/acc/ai/v1", cfg["provider"]["cloudflare"]["options"]["baseURL"])
+            probe = json.loads(harness.env(Path("."), "http://127.0.0.1:1")["OPENCODE_CONFIG_CONTENT"])
+            self.assertNotIn("cloudflare", probe["provider"])
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertNotIn("provider", json.loads(harness.env(Path("."))["OPENCODE_CONFIG_CONTENT"]))
+
+
 class Spec(unittest.TestCase):
     def test_parse(self):
         s = core.parse_spec("files: a.py, t\\b.py\r\nverify: python -m unittest\r\ntier: b\r\n---\r\nAdd docstrings.\r\n")
