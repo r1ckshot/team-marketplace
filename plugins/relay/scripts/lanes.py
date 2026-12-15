@@ -44,6 +44,40 @@ def isolated_env(home: Path) -> dict:
     return env
 
 
+_ENV_REF = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+
+
+def resolve_env(values: dict) -> dict:
+    """Fill `${VAR}` references from the caller's environment; an entry with an unset variable is dropped."""
+    out = {}
+    for key, value in values.items():
+        if isinstance(value, str):
+            names = _ENV_REF.findall(value)
+            if any(n not in os.environ for n in names):
+                continue
+            value = _ENV_REF.sub(lambda m: os.environ[m.group(1)], value)
+        out[key] = value
+    return out
+
+
+def with_lane_options(env: dict, lane: dict) -> dict:
+    """Add the lane's `headers` (provider level) and `params` (model level) to an opencode config.
+
+    Values may hold `${VAR}` references, so a secret lives in the environment and never in `registry.json`.
+    Harnesses without an opencode config ignore both fields.
+    """
+    if "OPENCODE_CONFIG_CONTENT" not in env or not (lane.get("headers") or lane.get("params")):
+        return env
+    config = json.loads(env["OPENCODE_CONFIG_CONTENT"])
+    provider, _, model = lane["model"].partition("/")
+    entry = config.setdefault("provider", {}).setdefault(provider, {})
+    if lane.get("headers"):
+        entry.setdefault("options", {}).setdefault("headers", {}).update(resolve_env(lane["headers"]))
+    if lane.get("params"):
+        entry.setdefault("models", {}).setdefault(model, {}).setdefault("options", {}).update(resolve_env(lane["params"]))
+    return env | {"OPENCODE_CONFIG_CONTENT": json.dumps(config)}
+
+
 # --- harnesses ---------------------------------------------------------------
 
 
@@ -71,6 +105,21 @@ class OpenCode:
         model = "probe/m" if probe else model
         return [exe, "run", "--format", "json", "-m", model, "--dir", str(work), prompt]
 
+    @staticmethod
+    def steps(run_dir: Path) -> list[tuple[int, int]]:
+        """(input, output + reasoning) tokens per step from stdout; reasoning tokens are billed as output."""
+        try:
+            text = (run_dir / "stdout").read_text("utf-8")
+        except OSError:
+            return []
+        return [(int(i), int(o) + int(r))
+                for i, o, r in re.findall(r'"tokens":\{"total":\d+,"input":(\d+),"output":(\d+),"reasoning":(\d+)', text)]  # fmt: skip
+
+    def tokens(self, run_dir: Path) -> int | None:
+        """Tokens the run used (for a lane's `tpd` cap); None when stdout has no token counts."""
+        steps = self.steps(run_dir)
+        return sum(i + o for i, o in steps) if steps else None
+
 
 class OpenCodeCloudflare(OpenCode):
     """opencode on Cloudflare Workers AI (OpenAI-compatible). Account id and token come from the caller's environment."""
@@ -87,16 +136,12 @@ class OpenCodeCloudflare(OpenCode):
 
     def credits(self, run_dir: Path) -> float | None:
         """Neurons the run spent, from the per-step token counts in stdout; None if the model or file is unknown."""
-        try:
-            text = (run_dir / "stdout").read_text("utf-8")
-        except OSError:
-            return None
         rate = next((r for name, r in self.rates.items() if name in self.model), None)
-        steps = re.findall(r'"tokens":\{"total":\d+,"input":(\d+),"output":(\d+),"reasoning":(\d+)', text)
+        steps = self.steps(run_dir)
         if rate is None or not steps:
             return None
-        tin = sum(int(i) for i, _, _ in steps)
-        tout = sum(int(o) + int(r) for _, o, r in steps)  # reasoning tokens are billed as output
+        tin = sum(i for i, _ in steps)
+        tout = sum(o for _, o in steps)
         return round((tin * rate[0] + tout * rate[1]) / 1e6, 1)
 
     def env(self, home: Path, probe_url: str | None = None) -> dict:

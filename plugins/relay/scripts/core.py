@@ -12,6 +12,8 @@ from pathlib import PurePosixPath
 
 TIERS = {"A": 0, "B": 1, "C": 2}
 MAX_DIFF_LINES = 300
+FAIL_STREAK = 3
+BENCH_BASE = timedelta(minutes=30)
 _FAR = datetime.max.replace(tzinfo=timezone.utc)
 
 
@@ -67,6 +69,44 @@ def exhausted_until(lane: dict, ledger: list[dict], now: datetime) -> datetime |
     return until if until > now else None
 
 
+def benched_until(lane: dict, ledger: list[dict], now: datetime) -> datetime | None:
+    """Pause after FAIL_STREAK infra failures in a row (not 429, not a rejected diff); None if usable.
+
+    The pause starts at 30 min and doubles with each further failure up to 24 h. It ends by itself:
+    after it the lane gets another try, and one answer that is not an infra failure clears the streak.
+    """
+    streak = 0
+    last = None
+    for e in ledger:
+        if e.get("lane") != lane["id"]:
+            continue
+        if e.get("infra") and not e.get("http_429"):
+            streak, last = streak + 1, _ts(e)
+        else:
+            streak, last = 0, None
+    if last is None or streak < FAIL_STREAK:
+        return None
+    until = last + min(BENCH_BASE * 2 ** (streak - FAIL_STREAK), timedelta(hours=24))
+    return until if until > now else None
+
+
+def over_daily(lane: dict, ledger: list[dict], now: datetime) -> bool:
+    """True when the lane used up its `rpd` (requests per day) or `tpd` (tokens per day) since 00:00 UTC."""
+    rpd, tpd = lane.get("rpd"), lane.get("tpd")
+    start = window_start("day", now)
+    today = [e for e in ledger if e.get("lane") == lane["id"] and _ts(e) >= start]
+    return bool((rpd is not None and len(today) >= rpd) or (tpd is not None and sum(e.get("tokens", 0) for e in today) >= tpd))
+
+
+def unavailable_until(lane: dict, ledger: list[dict], now: datetime) -> datetime | None:
+    """When the lane is usable again after a 429, a failure streak or a daily cap; None if usable now."""
+    times = [exhausted_until(lane, ledger, now), benched_until(lane, ledger, now)]
+    if over_daily(lane, ledger, now):
+        times.append(next_reset("day", now))
+    times = [t for t in times if t]
+    return max(times) if times else None
+
+
 def remaining(lane: dict, ledger: list[dict], now: datetime) -> int | None:
     """Estimated quota left in the current window; None when it cannot be known."""
     amount = lane["limit"].get("amount")
@@ -94,7 +134,7 @@ def choose_lanes(lanes: list[dict], tier: str, no_train_only: bool, ledger: list
             continue
         if no_train_only and lane.get("privacy") != "no-train":  # unknown counts as "trains"
             continue
-        if exhausted_until(lane, ledger, now) or remaining(lane, ledger, now) == 0:
+        if unavailable_until(lane, ledger, now) or remaining(lane, ledger, now) == 0:
             continue
         out.append(lane)
     return sorted(

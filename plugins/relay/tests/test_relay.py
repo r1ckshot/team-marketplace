@@ -67,6 +67,55 @@ class Ledger(unittest.TestCase):
         self.assertIsNone(core.exhausted_until(lane(), [call(http_429=True), call()], NOW))
 
 
+class Bench(unittest.TestCase):
+    def fails(self, n, ts=NOW):
+        return [call(ts=ts, infra=True)] * n
+
+    def test_pause_starts_at_threshold(self):
+        self.assertIsNone(core.benched_until(lane(), self.fails(2), NOW))
+        self.assertEqual(core.benched_until(lane(), self.fails(3), NOW), at(2026, 12, 11, 16))
+
+    def test_pause_doubles_and_caps_at_one_day(self):
+        self.assertEqual(core.benched_until(lane(), self.fails(4), NOW), at(2026, 12, 11, 16, 30))
+        self.assertEqual(core.benched_until(lane(), self.fails(30), NOW), at(2026, 12, 12, 15, 30))
+
+    def test_pause_expires_by_itself(self):
+        old = at(2026, 12, 11, 14)
+        self.assertIsNone(core.benched_until(lane(), self.fails(3, old), NOW))
+        self.assertEqual(core.choose_lanes([lane()], "A", False, self.fails(3, old), NOW), [lane()])
+
+    def test_an_answer_or_429_resets_the_streak(self):
+        self.assertIsNone(core.benched_until(lane(), self.fails(2) + [call()] + self.fails(2), NOW))
+        self.assertIsNone(core.benched_until(lane(), self.fails(2) + [call(infra=True, http_429=True)] + self.fails(1), NOW))
+
+    def test_other_lanes_do_not_count_and_chosen_skips_benched(self):
+        other = [call("y", infra=True)] * 3
+        self.assertEqual(core.choose_lanes([lane("x")], "A", False, other, NOW), [lane("x")])
+        self.assertEqual(core.choose_lanes([lane("x")], "A", False, self.fails(3), NOW), [])
+
+
+class DailyCaps(unittest.TestCase):
+    def test_rpd_counts_today_only(self):
+        log = [call(ts=at(2026, 12, 10, 23)), call(), call()]
+        self.assertFalse(core.over_daily(lane(rpd=3), log, NOW))
+        self.assertTrue(core.over_daily(lane(rpd=2), log, NOW))
+        self.assertEqual(core.unavailable_until(lane(rpd=2), log, NOW), at(2026, 12, 12))
+
+    def test_tpd_sums_tokens(self):
+        log = [call(tokens=600), call(tokens=500), call()]
+        self.assertTrue(core.over_daily(lane(tpd=1100), log, NOW))
+        self.assertFalse(core.over_daily(lane(tpd=1101), log, NOW))
+
+    def test_no_cap_no_limit_and_choice_skips_capped(self):
+        self.assertFalse(core.over_daily(lane(), [call()] * 99, NOW))
+        self.assertEqual(core.choose_lanes([lane(rpd=1)], "A", False, [call()], NOW), [])
+
+    def test_unavailable_until_takes_the_latest(self):
+        log = [call(http_429=True)]  # day window: until tomorrow
+        self.assertEqual(core.unavailable_until(lane(), log, NOW), at(2026, 12, 12))
+        self.assertIsNone(core.unavailable_until(lane(), [], NOW))
+
+
 class Choice(unittest.TestCase):
     def test_order_and_filters(self):
         lanes = [
@@ -135,6 +184,47 @@ class Neurons(unittest.TestCase):
             self.assertNotIn("cloudflare", probe["provider"])
         with mock.patch.dict(os.environ, {}, clear=True):
             self.assertNotIn("provider", json.loads(harness.env(Path("."))["OPENCODE_CONFIG_CONTENT"]))
+
+
+class LaneOptions(unittest.TestCase):
+    base = {"OPENCODE_CONFIG_CONTENT": json.dumps({"share": "disabled"})}
+
+    def config(self, lane_fields, env=None):
+        with mock.patch.dict(os.environ, env or {}, clear=True):
+            out = lanes.with_lane_options(self.base, {"model": "opencode/m1", **lane_fields})
+        return json.loads(out["OPENCODE_CONFIG_CONTENT"])
+
+    def test_headers_and_params_resolve_env_refs(self):
+        cfg = self.config({"headers": {"X-Key": "Bearer ${K}", "X-Plain": "1"}, "params": {"temperature": 0.2, "tag": "${T}"}},
+                          {"K": "secret", "T": "t1"})  # fmt: skip
+        self.assertEqual(cfg["provider"]["opencode"]["options"]["headers"], {"X-Key": "Bearer secret", "X-Plain": "1"})
+        self.assertEqual(cfg["provider"]["opencode"]["models"]["m1"]["options"], {"temperature": 0.2, "tag": "t1"})
+        self.assertEqual(cfg["share"], "disabled")
+
+    def test_unset_variable_drops_only_that_entry(self):
+        cfg = self.config({"headers": {"X-Key": "${MISSING}", "X-Plain": "1"}})
+        self.assertEqual(cfg["provider"]["opencode"]["options"]["headers"], {"X-Plain": "1"})
+
+    def test_no_fields_or_other_harness_leaves_env_alone(self):
+        self.assertIs(lanes.with_lane_options(self.base, {"model": "a/b"}), self.base)
+        other = {"COPILOT_HOME": "x"}
+        self.assertIs(lanes.with_lane_options(other, {"model": "a/b", "headers": {"h": "1"}}), other)
+
+    def test_merges_into_existing_provider_config(self):
+        env = {"OPENCODE_CONFIG_CONTENT": json.dumps({"provider": {"cloudflare": {"options": {"apiKey": "k"}}}})}
+        out = lanes.with_lane_options(env, {"model": "cloudflare/@cf/x", "headers": {"h": "1"}})
+        opts = json.loads(out["OPENCODE_CONFIG_CONTENT"])["provider"]["cloudflare"]["options"]
+        self.assertEqual(opts, {"apiKey": "k", "headers": {"h": "1"}})
+
+
+class Tokens(unittest.TestCase):
+    def test_opencode_tokens_sum_steps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            harness = lanes.HARNESSES["opencode"]
+            self.assertIsNone(harness.tokens(d))  # no stdout
+            (d / "stdout").write_text('{"tokens":{"total":0,"input":1000,"output":100,"reasoning":50}}\n', "utf-8")
+            self.assertEqual(harness.tokens(d), 1150)
 
 
 class Spec(unittest.TestCase):
@@ -464,6 +554,22 @@ class Discovery(unittest.TestCase):
         data, notes = relay.discover(old, registry, fetch)
         self.assertEqual(data["providers"], {"zen": ["free"], "openrouter": ["kept"]})
         self.assertEqual(len(notes), 3, notes)
+
+    def test_fetch_uses_short_timeout(self):
+        with mock.patch.object(relay.urllib.request, "urlopen") as opened:
+            opened.return_value.__enter__.return_value.read.return_value = b"x"
+            relay._fetch("https://example.invalid")
+        self.assertEqual(opened.call_args.kwargs["timeout"], 5)
+
+    def test_all_sources_down_keeps_last_good_catalog(self):
+        def down(url):
+            raise TimeoutError
+
+        old = {"date": "2026-12-10", "providers": {"zen": ["a"]}, "pages": {"page": "h"}}
+        registry = {"lanes": [{"id": "z", "provider": "zen", "model": "opencode/a", "source": "page"}]}
+        data, notes = relay.discover(old, registry, down)
+        self.assertEqual(data, old)
+        self.assertTrue(notes)
 
     def test_catalog_falls_back_to_bundled(self):
         def offline(url):

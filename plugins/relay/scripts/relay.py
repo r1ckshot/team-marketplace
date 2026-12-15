@@ -36,6 +36,7 @@ MODEL_LISTS = {
     "openrouter": "https://openrouter.ai/api/v1/models",
 }
 TIMEOUT = 15 * 60
+FETCH_TIMEOUT = 5  # seconds; a slow source keeps its last good value instead of stalling discovery
 NIGHT_TIMEOUT = 60 * 60
 NIGHT_JOBS = 3
 _QUOTA = re.compile(r"\b429\b|rate.?limit|quota|too many requests", re.I)
@@ -97,7 +98,7 @@ def log_call(home: Path, entry: dict) -> None:
 
 def _fetch(url: str) -> bytes:
     req = urllib.request.Request(url, headers={"User-Agent": "relay-discovery"})
-    with urllib.request.urlopen(req, timeout=30) as r:  # noqa: S310 - fixed https URLs
+    with urllib.request.urlopen(req, timeout=FETCH_TIMEOUT) as r:  # noqa: S310 - fixed https URLs
         return r.read()
 
 
@@ -235,7 +236,7 @@ def attempt(lane: dict, spec: dict, files: dict, run_dir: Path, home: Path, time
     _git([*git, "commit", "-q", "--allow-empty", "-m", "base"], git_env, work)
 
     argv = harness.command(harness.find(), lane["model"], work, _prompt(spec), run_dir)
-    code, out, err = lanes.run_process(argv, work, env | harness.env(home / "home"), timeout)
+    code, out, err = lanes.run_process(argv, work, env | lanes.with_lane_options(harness.env(home / "home"), lane), timeout)
     (run_dir / "stdout").write_text(out, "utf-8")
     (run_dir / "stderr").write_text(err, "utf-8")
 
@@ -261,8 +262,9 @@ def attempt(lane: dict, spec: dict, files: dict, run_dir: Path, home: Path, time
     infra = "timeout" if code is None else "quota" if quota else f"exit code {code}" if code else None
     reason = infra or core.gate_diff(changed, spec["files"], lines)
     credits = getattr(harness, "credits", lambda _: None)(run_dir)
+    tokens = getattr(harness, "tokens", lambda _: None)(run_dir)
     return {"lane": lane["id"], "model": lane["model"], "changed": changed, "diff_lines": lines, "reason": reason,
-            "infra": bool(infra), "http_429": quota, "credits": credits, "work": str(work)}  # fmt: skip
+            "infra": bool(infra), "http_429": quota, "credits": credits, "tokens": tokens, "work": str(work)}  # fmt: skip
 
 
 def verify(repo: Path, command: str, work: Path, changed: list[str], run_dir: Path, home: Path, timeout: int,
@@ -376,9 +378,12 @@ def run_job(spec_path: Path, repo: Path, home: Path, timeout: int = TIMEOUT, all
         result = attempt(lane, spec, files, run_dir, home, timeout)
         result["seconds"] = round((datetime.now(timezone.utc) - started).total_seconds())
         entry = {"ts": started.isoformat(), "lane": lane["id"], "job": run_id,
-                 "outcome": result["reason"] or "gated", "http_429": result["http_429"]}  # fmt: skip
+                 "outcome": result["reason"] or "gated", "http_429": result["http_429"],
+                 "infra": result["infra"]}  # fmt: skip
         if result["credits"] is not None:  # a lane that reports its cost is counted in credits, not calls
             entry["used"] = result["credits"]
+        if result["tokens"] is not None:
+            entry["tokens"] = result["tokens"]
         log_call(home, entry)
         tried += 1
         if not result["infra"] or tried == 2:  # infra failure: next lane, once
@@ -548,7 +553,7 @@ def status(home: Path) -> list[str]:
         elif not harness.find():
             state = "not installed"
         else:
-            until = core.exhausted_until(lane, log, now)
+            until = core.unavailable_until(lane, log, now)
             left = core.remaining(lane, log, now)
             unit = {"copilot": " credits", "opencode-cf": " neurons"}.get(lane["harness"], "") if left is not None else ""
             state = f"exhausted until {until:%Y-%m-%d %H:%M}Z" if until else f"left {'?' if left is None else left}{unit}"
