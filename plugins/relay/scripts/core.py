@@ -244,6 +244,42 @@ _GENERIC = r"""(?i)(?:api|secret|access|auth|private|client)[_-]?(?:key|token|se
 _PLACEHOLDER = r"(?i)example|your|placeholder|changeme|xxxx|\*{3,}|<|\{\{|dummy|sample|redacted"
 
 
+# Personal data that has a recognisable shape. Names and street addresses have none: they go in scrub.txt.
+_EMAIL = re.compile(r"(?<![\w.+-])([\w.+-]+)@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.([A-Za-z]{2,}))(?![\w-])")
+_MAIL_PLACEHOLDER_DOMAINS = ("example.com", "example.org", "example.net", "localhost", "anthropic.com")
+_MAIL_PLACEHOLDER_NAMES = ("noreply", "no-reply", "donotreply", "user", "name", "email", "you", "me")
+_FILE_EXTENSIONS = {"png", "jpg", "jpeg", "gif", "svg", "webp", "ico", "js", "ts", "py", "md", "json", "css", "html"}
+_IPV4 = re.compile(r"(?<![\d.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?!\d)(?!\.\d)")
+_PHONE = re.compile(r"(?<![\w+])\+\d[\d ()-]{7,17}\d")
+_IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,3})?\b")
+
+
+def _public_ip(octets: tuple[str, ...]) -> bool:
+    a, b, c, _ = (int(x) for x in octets)
+    if max(int(x) for x in octets) > 255:
+        return False
+    private = (a in (0, 10, 127, 255) or (a == 169 and b == 254) or (a == 172 and 16 <= b <= 31)
+               or (a, b) == (192, 168) or (a, b, c) in ((192, 0, 2), (198, 51, 100), (203, 0, 113)))  # fmt: skip
+    return not private
+
+
+def personal_shape(text: str) -> str | None:
+    """Label of the first email, public IPv4, phone number or IBAN in `text`; placeholders and local addresses pass."""
+    for m in _EMAIL.finditer(text):
+        local, domain, tld = m.group(1).lower(), m.group(2).lower(), m.group(3).lower()
+        placeholder = (domain in _MAIL_PLACEHOLDER_DOMAINS or domain.endswith(".example.com")
+                       or domain.endswith(".noreply.github.com") or local in _MAIL_PLACEHOLDER_NAMES)  # fmt: skip
+        if not placeholder and tld not in _FILE_EXTENSIONS:
+            return "email address"
+    if any(_public_ip(m.groups()) for m in _IPV4.finditer(text)):
+        return "public IP address"
+    if any(9 <= sum(ch.isdigit() for ch in m.group()) <= 15 for m in _PHONE.finditer(text)):
+        return "phone number"
+    if _IBAN.search(text):
+        return "bank account number (IBAN)"
+    return None
+
+
 def blocked_path(path: str, ignore: list[str]) -> str | None:
     """Why this file must never be sent, or None."""
     base = path.rsplit("/", 1)[-1].lower()
@@ -268,7 +304,7 @@ def scrub_text(text: str, personal: list[str]) -> str | None:
     for i, s in enumerate(personal):
         if s.lower() in low:
             return f"personal string #{i + 1} from scrub.txt"
-    return None
+    return personal_shape(text)
 
 
 def list_lines(text: str) -> list[str]:

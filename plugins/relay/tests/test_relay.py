@@ -299,6 +299,29 @@ class Scrub(unittest.TestCase):
         self.assertIsNone(core.scrub_text('api_key = "your-example-key-goes-here"', ["nobody"]))
 
 
+class PersonalShapes(unittest.TestCase):
+    def test_blocks_real_looking_personal_data(self):
+        cases = {
+            "contact jan.kowalski@gmail.com": "email address",
+            "host = '8.8.8.8'": "public IP address",
+            "tel +48 601 234 567": "phone number",
+            "tel +380 (67) 123-45-67": "phone number",
+            "konto PL61 1090 1014 0000 0712 1981 2874": "bank account number (IBAN)",
+        }
+        for text, label in cases.items():
+            with self.subTest(text):
+                self.assertEqual(core.scrub_text(text, []), label)
+
+    def test_placeholders_and_code_pass(self):
+        for text in (
+            "user@example.com", "noreply@whatever.io", "a@b.example.com", "Co-Authored-By: C <noreply@anthropic.com>",
+            "logo@2x.png", "x@y.T", "@pytest.mark.slow", "bind 127.0.0.1 or 192.168.1.5 or 10.0.0.1",
+            "version 1.2.3", "range 300.1.1.1", "+ 1234567890 plus", "a + b", "id 12345678901234",
+        ):
+            with self.subTest(text):
+                self.assertIsNone(core.scrub_text(text, []))
+
+
 class Gate(unittest.TestCase):
     def test_gate(self):
         self.assertIsNone(core.gate_diff(["a"], ["a", "b"], 10))
