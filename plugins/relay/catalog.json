@@ -21,7 +21,6 @@
       "google/lyria-3-pro-preview",
       "google/lyria-4",
       "liquid/lfm-3-1.7b:free",
-      "meta/muse-ember-1.1:free",
       "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
       "nvidia/nemotron-3-ultra-550b-a55b:free",
       "nvidia/nemotron-3.5-lightning:free",
@@ -36,9 +35,9 @@
     ]
   },
   "pages": {
-    "https://opencode.ai/docs/zen/": "7d8527a7fe0d926b",
+    "https://opencode.ai/docs/zen/": "68ec6d09f8b5fe95",
     "https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-programmatic-reference": "1854e1f40d9e1b69",
-    "https://antigravity.google/docs/cli-reference": "09f4cd8db80eca91",
+    "https://antigravity.google/docs/cli-reference": "ec4f07192e4a4f89",
     "https://developers.cloudflare.com/workers-ai/platform/pricing/": "4f7d6311d29bc2db"
   }
 }
