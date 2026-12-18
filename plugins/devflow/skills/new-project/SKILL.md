@@ -82,6 +82,9 @@ Rules for generating:
 - `settings.json` must stay valid JSON. Add allows such as `Bash(pytest *)`, `Bash(npm test)`, `Bash(make verify*)` for the verify command only; do not weaken the deny baseline.
 - A rule file over 2 KB must have `paths:`, so it loads only when matching files are touched.
 - `CLAUDE.md` holds facts (commands, layout, conventions), not essays. No personal data.
+- Project-type lines for `CLAUDE.md` Conventions, only when they fit:
+  - Website: "UI changes: check with Playwright screenshots, not by reading code. Before asking to commit, leave the dev server running and give two links: PC (`localhost`) and phone on the same Wi-Fi (`http://<LAN IP>:<port>`)."
+  - Bot that trades or moves money: "No order, transfer or other money-moving call unless the user names the exact action in their message."
 - Write STATE.md "Where we are" as "Project scaffolded; nothing implemented yet." and "Next" as ROADMAP row 1.
 - Delete unused placeholder lines (for example a second ROADMAP row you did not plan).
 
