@@ -8,6 +8,7 @@ description: Use when the user says "begin". Reads STATE and ROADMAP, checks git
 1. **State.** Read `STATE.md` and `ROADMAP.md` (repo root, else `docs/`). If one is missing, say which and offer `new-project` or its template; never guess a stage. Read `CLAUDE.md` and the matching `.claude/rules/`.
 2. **Stage.** First unchecked ROADMAP row: goal, "done when", model, effort. Warn in one line if the session's model or effort differs; wait only on a large gap. If you cannot tell the effort, say so.
 3. **Tree.** `git status --short`, `git branch --show-current`. Report foreign changes, a branch that breaks the policy in `.claude/devflow.json`, and STATE blockers before working.
+   **Night results:** `python <this skill's base directory>/../night/scripts/night.py status`. No output: skip. Otherwise first tell the user in plain words what the night did; for each `night` PR read the description and diff size, the full diff only if risk is not low; merge only after the user's yes, then pull and tick the ROADMAP row the task closed. Failed task: give the reason, offer to redo it now or `cancel` it.
 4. **Work.** Before the first tool call, one line: what this session will do and what you need ("nothing needed"). Then no commentary between calls; report at block ends in 1-3 lines. Ask only for the user's decisions (design choice, destructive action, secret, unclear requirement). Anything outside the stage goes to STATE "Next" or "Blockers". Follow context-size notices.
 
 ## 5. Finish
