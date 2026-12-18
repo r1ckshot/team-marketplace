@@ -20,6 +20,7 @@ STATE, ROADMAP, the verify command (`.claude/devflow.json`, else `CLAUDE.md`), t
 A task fits only if all hold:
 - a clear "done when" and a verify command that proves it, non-interactive, Linux, CPU, minutes;
 - no design choice, no judging UI by eye, no money logic, security, auth, deploy, migrations, real databases;
+  exception: visual drafts the user asked for to compare (say "draft, not merged" in the goal);
 - no GPU, large local data, secrets or `.env`, the user's login or browser, Windows-only tools; external services
   or data only if listed in `night.needs`;
 - does not depend on unmerged work or on another task of the same night; at most ~5 files.
@@ -57,4 +58,5 @@ origin/<base>": the runner starts from the pushed branch, so ask the user to pus
 
 ## 5. Report
 
-One line: how many tasks are queued for tonight; ids on a trailing line. The user drops one: `N cancel <id>`.
+One line: how many tasks are queued; ids on a trailing line. Never promise when they run or what links appear:
+the runner decides, and `begin` shows the results. The user drops one: `N cancel <id>`.
