@@ -45,7 +45,7 @@ context: src/b.py                     read-only, optional
 verify: python -m pytest tests/test_a.py
 kind: tests                           mechanical | tests | bug-test | new-file | multi-file
 model: sonnet                         haiku for mechanical work
-priority: 2                           1 runs first
+priority: 2                           1 = next ROADMAP work the user wants in the morning, 2 = side task, 3 = can wait
 risk: low                             low | medium | high
 needs: db-copy                        optional, only items from night.needs
 ---
@@ -58,5 +58,5 @@ origin/<base>": the runner starts from the pushed branch, so ask the user to pus
 
 ## 5. Report
 
-One line: how many tasks are queued; ids on a trailing line. Never promise when they run or what links appear:
-the runner decides, and `begin` shows the results. The user drops one: `N cancel <id>`.
+One line: how many tasks are queued for the next night run; ids on a trailing line. Do not promise they finish
+tonight or what links appear: the runner works by priority within the night budget, and `begin` shows the results. The user drops one: `N cancel <id>`.
