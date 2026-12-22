@@ -177,6 +177,34 @@ class QueueFlowTests(unittest.TestCase):
         self.put({"metrics/forecast.json": self.forecast(age_h=30)})
         self.assertTrue(self.night("fits", ok=False).stdout.startswith("unknown: the forecast is 30 h old"))
 
+    def test_where(self):
+        self.put({"queue/running/r.md": self.task(extra="started: 2026-12-23 00:05 on vzinko\n"),
+                  "queue/open/o.md": self.task(extra="waiting: 2026-12-23 the night window ended\n"),
+                  "queue/open/q.md": self.task(),
+                  "queue/failed/f.md": self.task(extra="reason: verify failed: 1 test\n"),
+                  "queue/done/d.md": self.task(extra="pr: https://example.com/pr/1\n")})
+        old = night.pr_state
+        night.pr_state = lambda url: "MERGED"      # in-process: no gh call
+        try:
+            import contextlib
+            import io
+            buf = io.StringIO()
+            os.environ.update(NIGHT_QUEUE_REPO=self.env["NIGHT_QUEUE_REPO"],
+                              NIGHT_QUEUE_CACHE=self.env["NIGHT_QUEUE_CACHE"])
+            with contextlib.redirect_stdout(buf):
+                night.cmd_where(["r", "o", "q", "f", "d", "gone"])
+        finally:
+            night.pr_state = old
+            os.environ.pop("NIGHT_QUEUE_REPO", None)
+            os.environ.pop("NIGHT_QUEUE_CACHE", None)
+        self.assertEqual(buf.getvalue().splitlines(),
+                         ["r running started 2026-12-23 00:05 on vzinko",
+                          "o open waiting: 2026-12-23 the night window ended",
+                          "q open",
+                          "f failed: verify failed: 1 test",
+                          "d done https://example.com/pr/1 MERGED",
+                          "gone none"])
+
     def test_status_silent_without_queue(self):
         self.env.pop("NIGHT_QUEUE_REPO")
         self.assertEqual(self.night("status").stdout, "")

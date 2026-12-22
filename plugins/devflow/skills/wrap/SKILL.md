@@ -26,7 +26,8 @@ No verify command: say so and list what you checked by hand.
 ## 3. STATE.md
 
 Update `STATE.md` (repo root, else `docs/`), at most 60 lines: `## Where we are` (what works, measured or seen),
-`## Next` (the next concrete action), `## Blockers` (and who unblocks them). Closed items leave STATE.
+`## Next` (the next concrete action; a ROADMAP row with a `(night: <id>)` marker is named there as "Morning:
+review the night PR of row N"), `## Blockers` (and who unblocks them). Closed items leave STATE.
 Do not claim the user approved or saw something they did not say.
 
 ## 4. ROADMAP - Only if a stage was finished this session

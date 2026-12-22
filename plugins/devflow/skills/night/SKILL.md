@@ -64,6 +64,10 @@ Done when: ...
 The script fills repo, base branch and commit, and refuses secrets, real emails and public IPs. "not on
 origin/<base>": the runner starts from the pushed branch, so ask the user to push (or push if the git policy allows).
 
+A priority-1 task that does a ROADMAP row (or its last open slice): append ` (night: <id>)` to that row and
+write in STATE "Next": "Morning: review the night PR of row N; then row N+1." The queue stays the truth; the
+marker only points to it. Side tasks get no marker.
+
 ## 5. Report
 
 One line: how many tasks are queued for the next night run; ids on a trailing line. Do not promise they finish

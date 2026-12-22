@@ -12,6 +12,8 @@ Commands (run from inside the project repo):
                   tasks that did not run and why); prints nothing when there is nothing, or when
                   the queue is not configured
   cancel <id>     remove an open or failed task (a running one is refused)
+  where <id>...   one line per id: open [waiting: ...] | running ... | done <pr> [PR state] |
+                  failed: <reason> | none (for ROADMAP `(night: <id>)` markers)
   fits [--priority N]
                   would a new task of priority N (default 1) run tonight? Reads the runner's
                   forecast (`metrics/forecast.json`) and the queue; first word "fits" or not
@@ -336,6 +338,36 @@ def cmd_fits(priority):
     return 0
 
 
+def pr_state(url):
+    """MERGED / OPEN / CLOSED via gh, or "" when gh is missing or fails."""
+    if not shutil.which("gh"):
+        return ""
+    p = subprocess.run(["gh", "pr", "view", url, "--json", "state", "-q", ".state"],
+                       capture_output=True, text=True)
+    return p.stdout.strip() if p.returncode == 0 else ""
+
+
+def cmd_where(ids):
+    cache, _ = sync_queue()
+    found = {}
+    for state in ("running", "open", "failed", "done"):
+        for task_id, f, _ in read_tasks(cache, state):
+            found.setdefault(task_id, (state, f))
+    for task_id in ids:
+        state, f = found.get(task_id, ("none", {}))
+        if state == "open":
+            extra = f" waiting: {f['waiting']}" if f.get("waiting") else ""
+        elif state == "running":
+            extra = f" started {f.get('started', '?')}"
+        elif state == "done":
+            extra = f" {f.get('pr', '')} {pr_state(f['pr']) if f.get('pr') else ''}".rstrip()
+        elif state == "failed":
+            extra = f": {f.get('reason', 'no reason recorded')}"
+        else:
+            extra = ""
+        print(f"{task_id} {state}{extra}")
+
+
 def cmd_cancel(task_id):
     def change(cache):
         if (cache / "queue" / "running" / f"{task_id}.md").exists():
@@ -352,7 +384,7 @@ def cmd_cancel(task_id):
 
 
 def main(argv):
-    if not argv or argv[0] not in {"add", "list", "status", "cancel", "fits"}:
+    if not argv or argv[0] not in {"add", "list", "status", "cancel", "fits", "where"}:
         print(__doc__)
         return 2
     try:
@@ -360,6 +392,8 @@ def main(argv):
             cmd_add(argv[1])
         elif argv[0] == "fits" and argv[1:] in ([], ["--priority", "1"], ["--priority", "2"], ["--priority", "3"]):
             return cmd_fits(int(argv[2]) if len(argv) == 3 else 1)
+        elif argv[0] == "where" and len(argv) > 1:
+            cmd_where(argv[1:])
         elif argv[0] == "list":
             cmd_list("--all" in argv)
         elif argv[0] == "status":
