@@ -7,10 +7,14 @@ is cached in NIGHT_QUEUE_CACHE (default ~/.cache/devflow-night/queue).
 
 Commands (run from inside the project repo):
   add <spec.md>   validate a spec, commit + push it to the queue, delete the spec file
-  list [--all]    open tasks of this repo (or of all repos)
-  status          night results for this repo (failed tasks, open `night` PRs); prints
-                  nothing when there is nothing, or when the queue is not configured
-  cancel <id>     remove an open or failed task
+  list [--all]    open and running tasks of this repo (or of all repos)
+  status          night results for this repo (open `night` PRs, failed tasks, a task running now,
+                  tasks that did not run and why); prints nothing when there is nothing, or when
+                  the queue is not configured
+  cancel <id>     remove an open or failed task (a running one is refused)
+  fits [--priority N]
+                  would a new task of priority N (default 1) run tonight? Reads the runner's
+                  forecast (`metrics/forecast.json`) and the queue; first word "fits" or not
 """
 
 import datetime as dt
@@ -20,7 +24,10 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
+
+FORECAST_MAX_AGE_H = 20
 
 REQUIRED = ("files", "verify")
 DEFAULTS = {"model": "sonnet", "priority": "2", "risk": "medium"}
@@ -262,9 +269,11 @@ def cmd_add(spec_path):
 def cmd_list(all_repos):
     cache, _ = sync_queue()
     mine = None if all_repos else (repo_slug(project_root()) if project_root() else None)
-    rows = [(i, f, b) for i, f, b in read_tasks(cache, "open") if mine is None or f.get("repo") == mine]
-    for task_id, f, b in rows:
-        print(f"{task_id}  [{f.get('model')}, p{f.get('priority')}, risk {f.get('risk')}]  {first_line(b)}")
+    rows = [(s, i, f, b) for s in ("running", "open") for i, f, b in read_tasks(cache, s)
+            if mine is None or f.get("repo") == mine]
+    for state, task_id, f, b in rows:
+        tag = "RUNNING now, " if state == "running" else ""
+        print(f"{task_id}  [{tag}{f.get('model')}, p{f.get('priority')}, risk {f.get('risk')}]  {first_line(b)}")
     if not rows:
         print("no open night tasks")
 
@@ -280,7 +289,9 @@ def cmd_status():
         print(f"night queue unreachable: {e}")
         return
     failed = [(i, f) for i, f, _ in read_tasks(cache, "failed") if f.get("repo") == mine]
-    open_ = [i for i, f, _ in read_tasks(cache, "open") if f.get("repo") == mine]
+    running = [(i, f) for i, f, _ in read_tasks(cache, "running") if f.get("repo") == mine]
+    open_ = [(i, f) for i, f, _ in read_tasks(cache, "open") if f.get("repo") == mine]
+    waiting = [(i, f) for i, f in open_ if f.get("waiting")]
     prs = []
     if shutil.which("gh"):
         p = subprocess.run(["gh", "pr", "list", "--label", "night", "--state", "open",
@@ -291,12 +302,44 @@ def cmd_status():
         print(f"night PR #{pr['number']}: {pr['title']} {pr['url']}")
     for task_id, f in failed:
         print(f"night FAILED {task_id}: {f.get('reason', 'no reason recorded')}")
-    if open_:
-        print(f"night tasks still queued: {len(open_)}")
+    for task_id, f in running:
+        print(f"night RUNNING now {task_id} (started {f.get('started', '?')}): do not touch {f.get('files')}")
+    for task_id, f in waiting:
+        print(f"night DID NOT RUN {task_id}: {f['waiting']}")
+    if len(open_) > len(waiting):
+        print(f"night tasks still queued: {len(open_) - len(waiting)}")
+
+
+def cmd_fits(priority):
+    """Forecast for a task queued now with this priority: the runner's account pick for tonight and
+    the tasks that run before it (same or higher priority, all repos) against the per-night PR cap."""
+    cache, _ = sync_queue()
+    try:
+        fc = json.loads((cache / "metrics" / "forecast.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        print("unknown: no forecast in the queue repo")
+        return 1
+    age_h = (time.time() - fc.get("computed", 0)) / 3600
+    if age_h > FORECAST_MAX_AGE_H:
+        print(f"unknown: the forecast is {age_h:.0f} h old")
+        return 1
+    if not fc.get("account"):
+        why = "; ".join(f"{k}: {v}" for k, v in (fc.get("reasons") or {}).items())
+        print(f"does not fit: no account has room tonight ({why})")
+        return 1
+    ahead = [i for i, f, _ in read_tasks(cache, "open") if f.get("priority", "2") <= str(priority)]
+    cap = int(fc.get("max_prs", 5))
+    if len(ahead) >= cap:
+        print(f"does not fit: {len(ahead)} tasks run before it, the cap is {cap} per night")
+        return 1
+    print(f"fits tonight: {len(ahead)} tasks before it, cap {cap}, account with room: {fc['account']}")
+    return 0
 
 
 def cmd_cancel(task_id):
     def change(cache):
+        if (cache / "queue" / "running" / f"{task_id}.md").exists():
+            raise NightError(f"{task_id} is running on the night machine now; wait for its PR, then close it")
         for state in ("open", "failed"):
             path = cache / "queue" / state / f"{task_id}.md"
             if path.exists():
@@ -309,12 +352,14 @@ def cmd_cancel(task_id):
 
 
 def main(argv):
-    if not argv or argv[0] not in {"add", "list", "status", "cancel"}:
+    if not argv or argv[0] not in {"add", "list", "status", "cancel", "fits"}:
         print(__doc__)
         return 2
     try:
         if argv[0] == "add" and len(argv) == 2:
             cmd_add(argv[1])
+        elif argv[0] == "fits" and argv[1:] in ([], ["--priority", "1"], ["--priority", "2"], ["--priority", "3"]):
+            return cmd_fits(int(argv[2]) if len(argv) == 3 else 1)
         elif argv[0] == "list":
             cmd_list("--all" in argv)
         elif argv[0] == "status":

@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Tests for plugins/devflow/skills/night/scripts/night.py (local bare repos, no network)."""
 
+import json
 import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -121,6 +123,59 @@ class QueueFlowTests(unittest.TestCase):
         self.spec.write_text(SPEC + "Ask someone@mail.invalid\n")
         p = self.night("add", str(self.spec), ok=False)
         self.assertIn("must not leave", p.stderr)
+
+    def put(self, files):
+        """Push files into the queue repo the way the runner does: {relative path: text}."""
+        t = Path(self.tmp.name)
+        work = t / "runner"
+        if not work.exists():
+            run("git", "clone", "-q", self.env["NIGHT_QUEUE_REPO"], str(work), cwd=t, env=self.env)
+        run("git", "pull", "-q", cwd=work, env=self.env)
+        for rel, text in files.items():
+            (work / rel).parent.mkdir(parents=True, exist_ok=True)
+            (work / rel).write_text(text)
+            run("git", "add", rel, cwd=work, env=self.env)
+        run("git", "commit", "-q", "-m", "runner", cwd=work, env=self.env)
+        run("git", "push", "-q", "origin", "HEAD:main", cwd=work, env=self.env)
+
+    def task(self, priority="2", extra=""):
+        return f"repo: proj\nfiles: a.py, b.py\nverify: x\npriority: {priority}\n{extra}---\nGoal\n"
+
+    def forecast(self, account="vzinko", age_h=1, max_prs=2):
+        return json.dumps({"night": "2026-12-23", "computed": int(time.time() - age_h * 3600),
+                           "account": account, "reasons": {"vzinko": "ahead of pace"}, "max_prs": max_prs})
+
+    def test_status_running_and_did_not_run(self):
+        self.put({"queue/running/t1.md": self.task(extra="started: 2026-12-23 00:05 on vzinko\n"),
+                  "queue/open/t2.md": self.task(extra="waiting: 2026-12-23 the night window ended\n"),
+                  "queue/open/t3.md": self.task()})
+        out = self.night("status").stdout.splitlines()
+        self.assertEqual(out, ["night RUNNING now t1 (started 2026-12-23 00:05 on vzinko): do not touch a.py, b.py",
+                               "night DID NOT RUN t2: 2026-12-23 the night window ended",
+                               "night tasks still queued: 1"])
+        self.assertIn("RUNNING now", self.night("list").stdout)
+
+    def test_cancel_refuses_running(self):
+        self.put({"queue/running/t1.md": self.task()})
+        p = self.night("cancel", "t1", ok=False)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("running on the night machine", p.stderr)
+
+    def test_fits(self):
+        self.put({"metrics/forecast.json": self.forecast(), "queue/open/t1.md": self.task("1"),
+                  "queue/open/t2.md": self.task("2"), "queue/open/t3.md": self.task("2")})
+        p = self.night("fits")
+        self.assertEqual(p.returncode, 0)
+        self.assertTrue(p.stdout.startswith("fits tonight: 1 tasks before it"), p.stdout)
+        p = self.night("fits", "--priority", "2", ok=False)
+        self.assertTrue(p.stdout.startswith("does not fit: 3 tasks run before it"), p.stdout)
+
+    def test_fits_no_room_stale_or_missing(self):
+        self.assertTrue(self.night("fits", ok=False).stdout.startswith("unknown: no forecast"))
+        self.put({"metrics/forecast.json": self.forecast(account=None)})
+        self.assertIn("no account has room tonight (vzinko: ahead of pace)", self.night("fits", ok=False).stdout)
+        self.put({"metrics/forecast.json": self.forecast(age_h=30)})
+        self.assertTrue(self.night("fits", ok=False).stdout.startswith("unknown: the forecast is 30 h old"))
 
     def test_status_silent_without_queue(self):
         self.env.pop("NIGHT_QUEUE_REPO")

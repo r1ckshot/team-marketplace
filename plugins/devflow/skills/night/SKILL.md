@@ -9,6 +9,14 @@ A runner on a server takes queued tasks at night, works each on its own branch a
 `begin` shows the results next session. `N` below = `python <this skill's base directory>/scripts/night.py`,
 run from the repo root. It needs env `NIGHT_QUEUE_REPO`; if a command says it is not set, stop and tell the user.
 
+## 0. When to offer
+
+- Side tasks: propose them at the end of a work block; after the yes queue them, no limit check. They stay
+  queued until done or cancelled.
+- The next ROADMAP row (from 20:00): run `N fits` (`--priority 2` for a side slice) silently. Only if the first
+  word is `fits`, offer in one line: "Going to sleep? The next task can run tonight." Otherwise say nothing
+  about the night: no "it does not fit" talk.
+
 ## 1. Read
 
 STATE, ROADMAP, the verify command (`.claude/devflow.json`, else `CLAUDE.md`), the `night` key of
@@ -59,4 +67,4 @@ origin/<base>": the runner starts from the pushed branch, so ask the user to pus
 ## 5. Report
 
 One line: how many tasks are queued for the next night run; ids on a trailing line. Do not promise they finish
-tonight or what links appear: the runner works by priority within the night budget, and `begin` shows the results. The user drops one: `N cancel <id>`.
+tonight or what links appear: the runner works by priority within the night budget, and `begin` shows the results. The user drops one: `N cancel <id>` (a task already running cannot be cancelled).
