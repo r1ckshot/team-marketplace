@@ -51,6 +51,15 @@ class SpecTests(unittest.TestCase):
         for part in ("files", "verify", "goal", "model", "unknown keys"):
             self.assertIn(part, msg)
 
+    def test_opus_needs_a_reason(self):
+        fields, body = night.parse_spec(SPEC.replace("kind: tests", "model: opus"))
+        with self.assertRaises(night.NightError) as e:
+            night.validate(fields, body)
+        self.assertIn("model_why", str(e.exception))
+        fields["model_why"] = "fifteen long texts, wording quality is the point"
+        night.validate(fields, body)
+        self.assertIn("model_why: fifteen", night.render(fields, body))
+
     def test_no_separator(self):
         with self.assertRaises(night.NightError):
             night.parse_spec("files: a.py\nverify: x\n")
@@ -95,7 +104,7 @@ class QueueFlowTests(unittest.TestCase):
         return p
 
     def test_add_list_status_cancel(self):
-        out = self.night("add", str(self.spec)).stdout
+        out = self.night("add", str(self.spec), "--first").stdout
         task_id = out.split()[-1]
         self.assertFalse(self.spec.exists(), "spec file is deleted after queueing")
         check = Path(self.tmp.name) / "check"
@@ -109,6 +118,14 @@ class QueueFlowTests(unittest.TestCase):
         self.night("cancel", task_id)
         self.assertIn("no open night tasks", self.night("list").stdout)
         self.assertEqual(self.night("status").stdout, "")
+
+    def test_first_task_of_a_repo_needs_first(self):
+        p = self.night("add", str(self.spec), ok=False)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("token covers this repo", p.stderr)
+        self.assertTrue(self.spec.exists())
+        self.put({"queue/done/d.md": self.task(extra="pr: https://example.com/pr/1\n")})
+        self.assertIn("queued", self.night("add", str(self.spec)).stdout)
 
     def test_unpushed_head_is_refused(self):
         (self.proj / "b.txt").write_text("y\n")

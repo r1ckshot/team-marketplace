@@ -6,7 +6,9 @@ The queue repo URL comes from the env var NIGHT_QUEUE_REPO (a private git repo; 
 is cached in NIGHT_QUEUE_CACHE (default ~/.cache/devflow-night/queue).
 
 Commands (run from inside the project repo):
-  add <spec.md>   validate a spec, commit + push it to the queue, delete the spec file
+  add <spec.md> [--first]
+                  validate a spec, commit + push it to the queue, delete the spec file; a repo with no
+                  finished night task yet is refused without --first (can the runner's token open it?)
   list [--all]    open and running tasks of this repo (or of all repos)
   status          night results for this repo (open `night` PRs, failed tasks, a task running now,
                   tasks that did not run and why); prints nothing when there is nothing, or when
@@ -40,7 +42,7 @@ CHOICES = {
     "kind": {"mechanical", "tests", "bug-test", "bug-symptom", "new-file", "multi-file"},
 }
 ORDER = ("repo", "base", "after", "files", "context", "verify", "setup", "needs",
-         "kind", "model", "priority", "risk", "queued")
+         "kind", "model", "model_why", "priority", "risk", "queued")
 
 SECRET_PATTERNS = [
     re.compile(p) for p in (
@@ -91,6 +93,8 @@ def validate(fields, body):
     for key, allowed in CHOICES.items():
         if fields.get(key) and fields[key] not in allowed:
             errors.append(f"{key}: {fields[key]!r} not in {sorted(allowed)}")
+    if fields.get("model") == "opus" and not fields.get("model_why"):
+        errors.append("model: opus needs 'model_why:' (one line: why sonnet is not enough)")
     unknown = set(fields) - set(ORDER)
     if unknown:
         errors.append(f"unknown keys: {sorted(unknown)}")
@@ -240,7 +244,7 @@ def first_line(body):
 
 # ---------- commands ----------
 
-def cmd_add(spec_path):
+def cmd_add(spec_path, first=False):
     root = project_root()
     if root is None:
         raise NightError("run inside the project's git repo")
@@ -251,7 +255,10 @@ def cmd_add(spec_path):
     if hits:
         raise NightError("spec holds data that must not leave: " + ", ".join(hits))
     fill_from_project(fields, root)
-    now = dt.datetime.now()
+    if not first and all(f.get("repo") != fields["repo"] for _, f, _ in read_tasks(sync_queue()[0], "done")):
+        raise NightError(f"{fields['repo']} has no finished night task yet: ask the user whether the runner's "
+                         "GitHub token covers this repo (a token sees one owner only), then add with --first")
+    now =dt.datetime.now()
     fields["queued"] = now.strftime("%Y-%m-%d %H:%M")
     name = fields["repo"].split("/")[-1]
     task_id = f"{now:%Y%m%d-%H%M%S}-{name}-{slug(body)}"
@@ -388,8 +395,8 @@ def main(argv):
         print(__doc__)
         return 2
     try:
-        if argv[0] == "add" and len(argv) == 2:
-            cmd_add(argv[1])
+        if argv[0] == "add" and (len(argv) == 2 or argv[2:] == ["--first"]):
+            cmd_add(argv[1], first=len(argv) == 3)
         elif argv[0] == "fits" and argv[1:] in ([], ["--priority", "1"], ["--priority", "2"], ["--priority", "3"]):
             return cmd_fits(int(argv[2]) if len(argv) == 3 else 1)
         elif argv[0] == "where" and len(argv) > 1:

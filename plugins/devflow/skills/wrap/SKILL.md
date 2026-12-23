@@ -11,7 +11,7 @@ Otherwise, including after `begin` or a context-size notice, ask once: "Close th
 Short by default. Steps marked "Only if" are skipped silently when their trigger does not hold.
 No agents, no audits, no re-running checks that already passed this session after the last edit.
 Every question for the user goes before the close, in one message; the closing reply asks nothing.
-If a step cannot be done, stop and say which one; do not close around it. The commit comes last.
+If a step cannot be done, stop and say which one; do not close around it. The commit comes last (then only step 6's queueing).
 
 ## 1. Background work - Only if an agent or command is still running
 
@@ -39,18 +39,22 @@ can check are listed as "User must check: ..." and not ticked. Add model and eff
 
 Propose `## D-NN: <title>` with Decision / Why / Alternatives rejected. Write to `DECISIONS.md` only after a yes.
 
-## 6. Cleanup
+## 6. Night tasks - Only if env `NIGHT_QUEUE_REPO` is set and the repo is on GitHub
+
+Offer up to 3 tasks in the one question before the close, by "At wrap" in the `night` skill; nothing fits: silence.
+
+## 7. Cleanup
 
 Delete scratch this session created. Anything it did not create: one line to the user, not deleted.
 
-## 7. Commit
+## 8. Commit
 
 Git policy from `.claude/devflow.json` (default `ask`). Stage by file name, never `-A` or `.`. One English line
 `type(scope): description`, at most 72 characters, plus the project's trailer; the `commit_format` hook checks it.
 `ask`: show files and message, ask once. `commit`: commit, ask before push. `branch`: commit and push the topic
 branch, ask before anything on main/master or a merge. `full`: commit and push. Never `--no-verify`.
 
-## 8. Report
+## 9. Report
 
 Three lines: what was done, what was committed, what is next. Last line: model and effort for the next session
 with a short reason, for example `Next: Sonnet, medium - mechanical test writing.`
