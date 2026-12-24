@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-23",
+  "date": "2026-12-24",
   "providers": {
     "zen": [
       "big-pickle",
@@ -11,8 +11,7 @@
       "mimo-v2.6-flash-free",
       "muse-ember-1.1-free",
       "nemotron-3.5-lightning-free",
-      "nemotron-3.5-super-vl-free",
-      "subq-savant-1.4-free"
+      "nemotron-3.5-super-vl-free"
     ],
     "openrouter": [
       "google/gemma-4-26b-a4b-it:free",
@@ -36,9 +35,9 @@
     ]
   },
   "pages": {
-    "https://opencode.ai/docs/zen/": "ed34111032c8b89c",
+    "https://opencode.ai/docs/zen/": "5ff89170dd2bbedd",
     "https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-programmatic-reference": "37a37f82cb0fd259",
-    "https://antigravity.google/docs/cli-reference": "437824a2f619dbfe",
-    "https://developers.cloudflare.com/workers-ai/platform/pricing/": "4f7d6311d29bc2db"
+    "https://antigravity.google/docs/cli-reference": "47bde8092982ea2f",
+    "https://developers.cloudflare.com/workers-ai/platform/pricing/": "211486d7e16ca38c"
   }
 }
