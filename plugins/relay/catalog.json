@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-25",
+  "date": "2026-12-26",
   "providers": {
     "zen": [
       "big-pickle",
@@ -37,7 +37,7 @@
   "pages": {
     "https://opencode.ai/docs/zen/": "5ff89170dd2bbedd",
     "https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-programmatic-reference": "37a37f82cb0fd259",
-    "https://antigravity.google/docs/cli-reference": "5fe83096ba74c44a",
+    "https://antigravity.google/docs/cli-reference": "22effcbbc7f1198f",
     "https://developers.cloudflare.com/workers-ai/platform/pricing/": "211486d7e16ca38c"
   }
 }
