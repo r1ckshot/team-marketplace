@@ -1,8 +1,9 @@
 {
-  "date": "2026-12-29",
+  "date": "2026-12-31",
   "providers": {
     "zen": [
       "big-pickle",
+      "crux-alpha-free",
       "deepseek-v4.1-flash-free",
       "flint-v1.1-free",
       "hy4-flash-free",
@@ -35,7 +36,7 @@
     ]
   },
   "pages": {
-    "https://opencode.ai/docs/zen/": "8ad8667b3b8c6efb",
+    "https://opencode.ai/docs/zen/": "beab3d43396f8f48",
     "https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-programmatic-reference": "37a37f82cb0fd259",
     "https://antigravity.google/docs/cli-reference": "0158536813fd4cd4",
     "https://developers.cloudflare.com/workers-ai/platform/pricing/": "211486d7e16ca38c"
