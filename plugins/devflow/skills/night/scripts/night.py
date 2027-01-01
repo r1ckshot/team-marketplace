@@ -19,6 +19,8 @@ Commands (run from inside the project repo):
   fits [--priority N]
                   would a new task of priority N (default 1) run tonight? Reads the runner's
                   forecast (`metrics/forecast.json`) and the queue; first word "fits" or not
+  machine         what the night machine has (tools, packages, limits): one list for all projects, kept by
+                  the runner in `metrics/machine.md`
 """
 
 import datetime as dt
@@ -345,6 +347,15 @@ def cmd_fits(priority):
     return 0
 
 
+def cmd_machine():
+    path = sync_queue()[0] / "metrics" / "machine.md"
+    if not path.is_file():
+        print("unknown: the night runner has not written its machine list yet")
+        return 1
+    print(path.read_text(encoding="utf-8").strip())
+    return 0
+
+
 def pr_state(url):
     """MERGED / OPEN / CLOSED via gh, or "" when gh is missing or fails."""
     if not shutil.which("gh"):
@@ -391,7 +402,7 @@ def cmd_cancel(task_id):
 
 
 def main(argv):
-    if not argv or argv[0] not in {"add", "list", "status", "cancel", "fits", "where"}:
+    if not argv or argv[0] not in {"add", "list", "status", "cancel", "fits", "where", "machine"}:
         print(__doc__)
         return 2
     try:
@@ -399,6 +410,8 @@ def main(argv):
             cmd_add(argv[1], first=len(argv) == 3)
         elif argv[0] == "fits" and argv[1:] in ([], ["--priority", "1"], ["--priority", "2"], ["--priority", "3"]):
             return cmd_fits(int(argv[2]) if len(argv) == 3 else 1)
+        elif argv == ["machine"]:
+            return cmd_machine()
         elif argv[0] == "where" and len(argv) > 1:
             cmd_where(argv[1:])
         elif argv[0] == "list":

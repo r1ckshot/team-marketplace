@@ -57,7 +57,7 @@ Defaults when the file is absent:
 | `context.soft` / `context.hard` | integers, soft < hard | Token thresholds for the context reminders |
 | `protect` | list of globs | Extra paths `secrets_guard` treats as secret (for example `"secrets/*"`, `"**/*.sqlite3"`) |
 | `verify` | string, optional | The verify command that `wrap` runs |
-| `night.setup` / `night.needs` | string / list, optional | For the `night` skill: non-interactive install command on the night machine, and extra data or services it has for this project |
+| `night.setup` / `night.needs` | string / list, optional | For the `night` skill: this project's own non-interactive install command, and extra data or services the night machine has for it alone (its common tools come from `night.py machine`) |
 
 Invalid JSON means defaults, except that `git_gate` then asks on every commit and push.
 
@@ -141,7 +141,7 @@ Keep permission `deny` rules and a sandbox as the real boundary.
 | Skill | Use |
 |---|---|
 | `begin` | Say "begin": reads `STATE.md` and `ROADMAP.md`, takes the first unchecked row, checks `git status` and night results (`night.py status`), does the stage in one silent pass, then asks before running `wrap` |
-| `night` | Say "night tasks": picks up to 5 night-safe tasks from `ROADMAP.md` / `STATE.md`, asks once, queues them with `scripts/night.py add` into the private git repo in env `NIGHT_QUEUE_REPO` (folders `queue/open`, `done`, `failed`). A night runner (not part of this plugin) opens PRs labelled `night`. The script refuses secrets, real emails, public IPs and words from `NIGHT_SCRUB_FILE`, and unpushed base commits |
+| `night` | Say "night tasks": reads what the night machine has (`night.py machine`), picks up to 10 night-safe tasks from `ROADMAP.md` / `STATE.md`, asks once, queues them with `scripts/night.py add` into the private git repo in env `NIGHT_QUEUE_REPO` (folders `queue/open`, `done`, `failed`). A night runner (not part of this plugin) opens PRs labelled `night`. The script refuses secrets, real emails, public IPs and words from `NIGHT_SCRUB_FILE`, and unpushed base commits |
 | `wrap` | Closes a session (asks first unless you called it). Always: `STATE.md` (Where we are / Next / Blockers, max 60 lines), cleanup, commit per policy, a 3-line report with the next model and effort. Only when needed: waiting on background work, verify (if code changed since the last passing check), ROADMAP tick (if a stage finished), proposed `DECISIONS.md` entries (if a decision was made). No agents or audits |
 | `new-project` | From a description and a stack: proposes size, git policy and a ROADMAP with model and effort per session; after your yes, generates `CLAUDE.md`, `.claude/settings.json`, `.claude/devflow.json`, `STATE.md`, `ROADMAP.md`, `DECISIONS.md`, `.gitignore` (and rules / PR template for bigger projects) |
 | `audit-setup` | Runs `scripts/audit.py`: startup token estimate, always-loaded rules, stale local allow rules, agent lint, `STATE.md` / `ROADMAP.md` checks |

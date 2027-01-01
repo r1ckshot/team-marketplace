@@ -119,6 +119,12 @@ class QueueFlowTests(unittest.TestCase):
         self.assertIn("no open night tasks", self.night("list").stdout)
         self.assertEqual(self.night("status").stdout, "")
 
+    def test_machine(self):
+        p = self.night("machine", ok=False)
+        self.assertEqual((p.returncode, p.stdout.split(":")[0]), (1, "unknown"))
+        self.put({"metrics/machine.md": "# Night machine\n\n- Commands: uv, ffmpeg.\n"})
+        self.assertIn("Commands: uv, ffmpeg.", self.night("machine").stdout)
+
     def test_first_task_of_a_repo_needs_first(self):
         p = self.night("add", str(self.spec), ok=False)
         self.assertEqual(p.returncode, 1)
